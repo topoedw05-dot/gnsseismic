@@ -2,6 +2,132 @@
 
 Historial completo y detallado, de la versión más nueva a la más antigua. El `changelog` de `metadata.txt` (el que muestra QGIS y plugins.qgis.org) es un resumen de una línea por versión.
 
+## v2.88.0
+
+A pedido del usuario: "agrega una opción de suavizado; además lo mejor es que haga el offset sin importar el 45 %, sólo si están los puntos de la otra línea, que queden a una distancia de 10 metros; si no, hacer el infill".
+
+- **Suavizado del DEM** (Opciones avanzadas, *Suavizado del DEM (radio)*, 30 m por defecto; parámetro `SUAVIZADO_DEM`): antes de calcular cabeceo, rolido y pendiente de la placa, el DEM se promedia en ese radio. Un DEM de superficie (Copernicus GLO-30, SRTM) trae el monte y los árboles, que con celdas de 30 m parecían pendientes de varios grados y marcaban como no apto terreno plano. En una prueba con "monte" de 8 m salpicado sobre celdas de 30 m, el terreno apto pasa del 27 % al 100 % con 60 m de radio. 0 = sin suavizado.
+- **Sin corredor del 45 %; separación mínima a otras líneas** (*Separación a otras líneas*, 10 m por defecto; parámetro `SEP_LINEAS`): un VP se puede correr de costado hacia la franja de la línea vecina, hasta el corrimiento crossline máximo, pero nunca a menos de 10 m de un VP de otra línea (se verifica contra la posición actual de cada VP, que se va actualizando al reubicar, en el infill, en el recorrido optimizado y en el último recurso). Si no hay lugar que lo cumpla, el VP va a infill. El corredor de la v2.87.0 sigue disponible en el motor (`ParamsReubicacion.corredor = -1`) pero ya no se usa por defecto.
+- La ruta del recorrido optimizado se busca hasta el corrimiento crossline máximo (o hasta donde ya estaban los VPs del grupo si fueron más lejos en infill), en vez de hasta la distancia máxima de infill.
+- El registro informa la separación a otras líneas y el suavizado usados.
+- Motor: `preparar_superficie(..., suavizado)`, `planificar(..., suavizado_dem=...)`, `ParamsReubicacion.sep_lineas`, `_Vecindad` (grilla hash). 2 pruebas nuevas (separación a otras líneas, suavizado) y la del corredor pasa a ser con corredor explícito; 326 en total. Probado con la ventana real en QGIS 3.34.
+
+## v2.87.1
+
+A pedido del usuario (captura real: en grupos de 3 a 5 VPs corridos de costado, el vibro iba y volvía cruzando su propio recorrido, "¿por qué hace tanto recorrido cuando no es necesario?"):
+
+- **Orden de recorrido optimizado.** Antes los VPs de una línea se recorrían por su posición proyectada sobre la línea; cuando varios VPs corridos de costado (columnas de infill, desvíos) quedaban a la misma altura de la línea, el orden saltaba de un lado al otro (zigzag que se cruza). Ahora, después de ese orden inicial, se aplica **2-opt en ventanas de 12 VPs**: se invierte un tramo de la secuencia si así el recorrido es más corto. Saca los cruces y recorre las columnas en serpentina. El primer y el último VP de la línea no se mueven; una línea recta queda igual.
+- En 3 escenarios sintéticos (5 líneas, 45 manchas, crossline 200 m): track entre 1 y 4 % más corto y cruces del propio recorrido de 13/5/24 a 11/3/9 (los que quedan son rodeos de obstáculos del A*).
+- `_orden_recorrido()` (usado al trazar y en el último recurso), `_cruzan()`. 2 pruebas nuevas (`TestVibroTrackOrden`); 325 en total.
+
+## v2.87.0
+
+El usuario probó la v2.86.1 en un proyecto real (3D, corrimiento crossline máximo de 200 m) y el resultado "hizo cualquier cosa, no lleva un orden": tracks en abanico, VPs de una línea llevados al terreno de la línea vecina y recorridos que se cruzan. Pidió que la redistribución sobre el track sea "sólo cuando los puntos queden sueltos sin acceso y tampoco se puedan poner en infill".
+
+Se reprodujo con un escenario sintético parecido (5 líneas de fuente a 400 m, VPs cada 25 m, 45 manchas de monte, crossline máx. 200 m, infill hasta 1000 m) y se encontraron dos causas:
+
+- **Redistribución en todos los desvíos.** La v2.86.0 reubicaba sobre el track a TODOS los VPs corridos de cada desvío, y en desvíos largos los asignaba a lugares lejanos de su estación; al volver a trazar, el track iba y venía (los abanicos de las capturas). Ahora la redistribución es **sólo un último recurso**: se aplica únicamente a los VPs que, después de reubicar y del infill, igual quedan **SKIP o sin acceso** (cortados por tramos SIN_PASO). Cada uno se ubica sobre el track de su propia línea (tramos con paso), en el lugar vibrable más cercano a su posición original, dentro del corredor y separado de los demás VPs por casi medio intervalo. **Los demás VPs no se tocan.** El interruptor ahora dice "Último recurso: VPs sueltos (sin acceso ni infill) sobre el track".
+- **Sin límite de costado.** La optimización del recorrido buscaba la ruta hasta la distancia máxima de infill (1000 m) y el infill y los corrimientos podían pasar a la franja de la línea vecina. Ahora cada línea tiene un **corredor**: ±45 % de la distancia típica entre líneas de fuente (calculada sola del preplot; con una sola línea, sin límite). Ningún corrimiento crossline -- MOVIDO, infill, ruta del recorrido optimizado ni último recurso -- pasa del corredor, aunque el corrimiento crossline máximo elegido sea mayor. El registro informa el corredor usado. El vibro sí puede transitar por fuera del corredor para rodear un obstáculo.
+- En el escenario sintético: track de 38,6 km a 24,3 km, sin abanicos ni VPs en la franja de otra línea, 0 SKIP y 0 sin acceso.
+- Motor: `corredor_automatico()`, `ParamsReubicacion.corredor` (-1 automático, 0 sin límite), `_sueltos()`; `redistribuir_sobre_tracks` reescrita. Pruebas: se reemplazaron las de la redistribución por "no toca VPs que no están sueltos", "rescata los VPs sin acceso sobre el track" y "el corredor no invade la línea vecina"; 323 en total. Probado también con la ventana real en QGIS 3.34. Sin probar todavía con el proyecto real.
+
+## v2.86.1
+
+A pedido del usuario ("arregla el menú, para optimizar espacio"): en la ventana **Track de vibros**, los tres interruptores de reubicación (*Vibrar en infill*, *Optimizar recorrido* y *Redistribuir los VPs del desvío*) pasan de la tarjeta *Datos de entrada* al espacio libre de la tarjeta *Ficha del vibro*, bajo un rótulo "Reubicación de VPs" con una línea divisoria. Las dos tarjetas de arriba quedan de alto parejo y la ventana es más corta. Sin cambios en el cálculo.
+
+## v2.86.0
+
+A pedido del usuario (captura de un desvío con los VPs amontonados en los extremos y largos tramos del track sin VPs; y VPs reubicados fuera del límite del proyecto): "redistribuir los puntos sobre el track del vibro con la misma distancia del proyecto entre puntos" e "incluir el bloque del proyecto, para que genere un límite; si vibran afuera esos puntos no valen".
+
+**1. Redistribuir sobre el track** (activado por defecto; interruptor en Datos de entrada, parámetro `REDISTRIBUIR`):
+- Después de trazar el track, en cada línea se toman los VPs corridos que van seguidos (MOVIDO o INFILL, cuando el grupo tiene algún infill o corrimiento de costado) entre dos VPs que quedaron en su lugar, y se reubican **sobre el recorrido del vibro** entre esos dos VPs, cada uno a **un intervalo del proyecto** del anterior (la mediana entre VPs de la línea en el preplot).
+- Cada VP va al lugar del recorrido que le corresponde por su estación (asignación ordenada que minimiza el corrimiento), así se conserva el orden de la línea. Sólo se usan posiciones donde se puede vibrar (terreno, offsets, barreras, bloque) y separadas de los demás VPs; si un lugar no sirve se busca otro dentro de ±½ intervalo. Los que no entran se quedan donde estaban.
+- No se agregan ni se quitan VPs: se reparten los mismos. Después se vuelve a trazar el track de esas líneas.
+- Ejemplo sintético (5 manchas de monte): los 17 VPs de los desvíos pasan de amontonados (separación mínima < 10 m) a repartidos cada ~25 m sobre el recorrido; el track baja de 1,49 a 1,46 km y los giros cerrados de 12 a 7. En la prueba con la ventana real (laguna), los infill quedan repartidos alrededor de la laguna en vez de 3 + 3 en las orillas.
+
+**2. Bloque del proyecto (límite)** (combo nuevo "Bloque del proyecto" en Datos de entrada, parámetro `BLOQUE`, opcional):
+- Ningún VP se reubica, va a infill, se corre por la optimización del recorrido ni se redistribuye **fuera del bloque** (se rasteriza para las búsquedas y se verifica con la geometría exacta).
+- Los VPs del preplot que ya están fuera del bloque quedan con el Estado nuevo **FUERA_BLOQUE** (gris), no se vibran, no entran en el track y no cuentan en el fold (ni en el original ni en el final). Indicador "Fuera del bloque N".
+- El vibro sí puede transitar por fuera del bloque (sólo se limita dónde se vibra).
+
+- Motor: `redistribuir_sobre_tracks`, `_Camino`, `_asignar_monotono`, `Superficie.vibrar_ok` y `planificar(..., zona_vibrar=...)`; `VP_FUERA_BLOQUE` y `resumen()['fuera_bloque']`. 3 pruebas nuevas (`TestVibroTrackRedistribuirYBloque`); 322 en total. Probado con la ventana real en QGIS 3.34 (bloque que deja 12 VPs afuera: 0 VPs vibrados fuera del bloque). Sin probar todavía con el proyecto real.
+
+## v2.85.0
+
+A pedido del usuario (captura de un proyecto real con VPs de infill sueltos unidos por tramos SIN_PASO): "cuando hay puntos sueltos y no se puede entrar, la mejor opción es dejarlos en infill, o buscarle la ruta segura del vibro según el DEM para pasar, pero no podemos dejar puntos sueltos sin que el vibro pueda entrar a vibrar".
+
+- **Zonas sin acceso.** Se calculan las zonas transitables conexas (DEM + barreras + ficha del vibro, después de quitar las islas chicas). Una zona que no está unida al resto y tiene menos de *Mín. VPs zona aislada* VPs del preplot (10 por defecto, en Opciones avanzadas; parámetro `MIN_VPS_ZONA`) se considera **sin acceso** -- por ejemplo una meseta con barrancas alrededor -- y se quita de lo transitable: sus VPs ya no se vibran sueltos ahí, se reubican o van a **infill donde el vibro llega**. La zona con más VPs, y las que tienen muchos, nunca se quitan (un cañadón puede partir el proyecto en dos zonas que en campo se cruzan por un vado).
+- **El infill y los desvíos prefieren la zona de los vecinos.** Al ubicar un VP de infill, primero se prueban las posiciones de la misma zona conexa que los VPs vibrados más cercanos de su línea (antes y después); sólo si ahí no hay lugar se usa otra zona. La optimización del recorrido (v2.84.0) hace lo mismo al elegir la ruta del grupo. Así un infill no salta a un bolsón aislado o al terreno de otra línea donde después no hay paso.
+- **Ruta segura por el DEM.** Si dos VPs consecutivos están en la misma zona conexa (hay camino por terreno transitable) y no se encontró paso dentro del *Desvío máx.*, se vuelve a buscar con 2 y 4 veces ese desvío antes de marcar el tramo SIN_PASO. Si están en zonas sin conexión, ya no se pierde tiempo buscando (el A* exhaustivo hacía lenta la corrida).
+- **Indicador "Sin acceso N"** (rojo) en el resultado y aviso en el registro: VPs de un pedazo de línea cortado por tramos SIN_PASO de los dos lados (incluido un VP suelto entre dos SIN_PASO). `resumen()` agrega `sin_acceso`.
+- Prueba sintética con 4 mesetas de 25 m sobre 2 líneas: antes 2 tramos SIN_PASO y 7 VPs vibrados sin acceso; ahora 0 y 0 (19 infill al pie de las mesetas, 0 SKIP). 4 pruebas nuevas (`TestVibroTrackAcceso`); 319 en total. Probado también con la ventana real en QGIS 3.34. Sin probar todavía con el proyecto real.
+
+## v2.84.0
+
+A pedido del usuario (con capturas de un proyecto real donde los VPs corridos alternaban arriba y abajo de la línea y el track zigzagueaba, incluso cruzándose): "si van por un lado, lo mejor es seguir por la ruta donde se van a vibrar más puntos, así queden más separados de la línea, no hacerle un recorrido sólo para vibrar uno o dos puntos".
+
+- **Optimizar recorrido (3D)**, activado por defecto (interruptor nuevo en Datos de entrada; parámetro `OPTIMIZAR_RUTA` del algoritmo). Después de reubicar y del infill, en cada línea se juntan los VPs corridos de costado que van seguidos (uniendo grupos separados por hasta 2 VPs que quedaron sobre la línea). Para cada grupo se busca la **ruta paralela a la línea** (un corrimiento crossline común) donde se pueden vibrar **más VPs del grupo**, con corrimiento inline hasta el máximo; a igualdad, la más cercana a la línea. Los VPs que se pueden vibrar sobre esa ruta van ahí; el resto, a la posición válida más cercana a la ruta, **siempre del mismo lado**. Respeta exclusiones, barreras, margen de seguridad del infill y la separación entre VPs.
+- Los VPs que quedan dentro de los corrimientos máximos siguen como MOVIDO; los que se corren más, como INFILL.
+- En 2D no cambia nada (no hay corrimiento crossline).
+- Prueba sintética con 5 manchas de monte sobre una línea (barreras): antes 3 cambios de lado, 20 tramos con giro cerrado y 1,84 km de track; ahora un solo lado por desvío, 12 giros cerrados y 1,49 km. 3 pruebas nuevas (`TestVibroTrackRuta`); 315 en total. Probado también con la ventana real en QGIS 3.34. Sin probar todavía con el proyecto real.
+
+## v2.83.0
+
+A pedido del usuario, dos agregados al **Track de vibros**:
+
+**1. Margen de seguridad para el infill.** El infill ya funcionaba con las pendientes de los cañadones (busca la posición más cercana donde el vibro puede estar y vibrar: cabeceo y rolido según el rumbo, huella completa, pendiente bajo la placa), pero quedaba justo en el límite. Ahora, en Opciones avanzadas:
+- *Margen en pendiente* (1° por defecto): el infill exige que la pendiente bajo la placa y la del terreno (cabeceo/rolido combinados) queden esos grados por debajo de los máximos del vibro.
+- *Distancia al terreno no apto* (5 m por defecto): el infill queda al menos a esa distancia de cualquier celda donde el vibro no puede estar (borde de barranca o cañadón, barreras).
+- Sólo afecta al infill; la reubicación normal dentro de los corrimientos máximos no cambia. En la prueba del cañadón sintético, la pendiente bajo la placa de los infill bajó de 5,9° a 4,9° con 1° de margen, y con 10 m de distancia los infill pasaron del fondo angosto del cañadón al borde de arriba.
+
+**2. Fold.** Nuevo acordeón **Fold** en la ventana (y parámetros opcionales del algoritmo de Processing):
+- **Patch rectangular** centrado en cada VP: las *líneas activas* receptoras más cercanas (la mitad a cada lado) y, en cada una, los *canales por línea* más cercanos (la mitad a cada lado). En el borde del levantamiento el patch se recorta (no se corre hacia adentro), así el fold baja en el borde sin acumularse por encima del nominal. 1 línea activa = 2D.
+- **Receptoras**: cualquier capa de puntos del proyecto (con "Sólo entidades seleccionadas" si la capa trae fuentes y receptoras) y su campo de línea.
+- **Bins** alineados con las líneas receptoras (aunque no vayan N-S): automáticos de medio intervalo de receptoras por medio intervalo de fuentes (en 2D, cuadrados), o del tamaño que se indique. La grilla se ancla para que los puntos medios teóricos caigan en el centro de los bins.
+- **Original contra final**: el patch se elige con la posición ORIGINAL del VP (como el template de la relación SPS) y el punto medio con la posición donde se vibra (movido o infill); los SKIP no aportan. Se generan tres rásters en un grupo: **Fold original**, **Fold final** (visible) y **Diferencia de fold** (final - original; rojo pierde, azul gana).
+- **Estadísticas**: fold nominal (el valor más frecuente del original), y en la zona de cobertura completa el fold mínimo y medio final contra el original, el % de bins bajo el nominal y el % de bins que pierden fold. Se muestran como indicadores en el resultado ("Fold nominal N", "Bajo nominal X %") y en el registro.
+- Módulo nuevo `fold.py` (sólo numpy). Verificado contra el fold teórico: 2D con 48 canales a 25 m y VPs a 25 m = 24; 3D ortogonal de 8 líneas x 64 canales, RI = SI = 25 m, RLI = SLI = 200 m = 16 (4 inline x 4 crossline), igual con la grilla rotada 30°. El ráster rotado se abre bien en QGIS 3.34.
+- 8 pruebas nuevas (fold y margen); 312 en total. Probado sin pantalla en QGIS 3.34 con la ventana real: escenario sintético 3D con 1815 receptoras, patch de 6 x 60, 0 SKIP / 36 infill, fold nominal 6. Sin probar todavía en el QGIS de escritorio ni con un proyecto real.
+
+## v2.82.0
+
+A pedido del usuario ("que no salga ningún SKIP; que las líneas se puedan vibrar en infill lo más cerca a las zonas que no se pueden entrar"), **Track de vibros** tiene una opción de **infill**, activada por defecto:
+
+- **Sin SKIP.** Un VP que no se puede reubicar dentro de los corrimientos máximos no queda SKIP: se vibra en la **posición válida más cercana de su línea**, es decir pegada al borde de la zona prohibida (laguna, barranca, offset de un ducto...), respetando la distancia de offset. Queda con el Estado nuevo **INFILL** (violeta en el mapa), con su corrimiento inline/crossline y la distancia al punto original.
+- **Reparto y separación.** Los VPs de un mismo hueco se reparten al lado más cercano y se apilan desde el borde hacia afuera, a no menos de la *Separación de infill* (5 m por defecto) de los demás VPs vibrados de la línea. Se procesan del más cercano al borde al más lejano.
+- **3D.** Se busca también en crossline, con el mismo peso que la reubicación normal: un VP tapado por un ducto paralelo a la línea se corre unos metros de costado en vez de cientos de metros a lo largo. En 2D sólo sobre la línea.
+- **Límite.** *Distancia máx. de infill* (1000 m por defecto, en Opciones avanzadas): si no hay lugar dentro de esa distancia (por ejemplo, una línea 2D entera dentro de una laguna), el VP sigue quedando SKIP. FUERA_DEM no cambia.
+- **Track.** Los VPs de infill entran en el track; cada línea se recorre en el orden de las posiciones reales sobre la línea (un infill puede quedar del otro lado del obstáculo que su estación). Los corrimientos crossline pueden generar quiebres que se marcan GIRO_CERRADO (la fase 2 del track los resolverá).
+- Ventana: interruptor "Vibrar en infill lo más cerca de las zonas prohibidas (sin SKIP)" en Datos de entrada, *Separación de infill* y *Distancia máx. de infill* en Opciones avanzadas, indicador "Infill N" en el resultado; se recuerda entre sesiones. Algoritmo de Processing: parámetros `INFILL`, `SEP_INFILL` y `MAX_INFILL`.
+- Motor (`vibro_track.py`): `VP_INFILL`, `ParamsReubicacion.infill/sep_infill/max_infill` (desactivado por defecto en el motor, para no cambiar su comportamiento directo), búsqueda vectorizada con numpy sobre la máscara apta antes de revisar las exclusiones exactas. `resumen()` agrega `infill` e `infill_desplaz_max`. 5 pruebas nuevas (`TestVibroTrackInfill`); 306 en total.
+- Probado sin pantalla en QGIS 3.34 con la ventana real (DEM sintético de 3 x 3 km, 330 VPs 3D, ducto con offset de 30 m y laguna): antes 36 SKIP, ahora 0 SKIP y 36 INFILL (corrimiento máximo 160 m, el VP del centro de la laguna de 160 m de radio), 1,4 s. Sin probar todavía en el QGIS de escritorio ni con datos reales.
+
+## v2.81.0
+
+A pedido del usuario ("la interfaz no me gusta"), **Track de vibros** tiene ahora una **ventana propia con el mismo estilo de las demás secciones**, en lugar del diálogo genérico de Processing:
+
+- **Tarjetas** (dos por fila, 50/50): *Datos de entrada* (DEM, preplot de fuentes con "Sólo entidades seleccionadas", campos de línea/estación/nombre preseleccionados por nombre, levantamiento 2D/3D tomado del proyecto, corrimientos máximos inline/crossline), *Ficha del vibro* (largo, ancho, radio de giro, cabeceo, rolido y pendiente bajo la placa, con "Restablecer valores de 30 t"), *Offsets para vibrar* y *Barreras de tránsito* (lista de capas del proyecto con casillas, distancia general y contador de capas marcadas).
+- **Opciones avanzadas** en un acordeón plegado con resumen (peso crossline, área mínima de isla, desvío máximo, margen de DEM y el ráster de transitabilidad).
+- **Botón verde "Generar track de vibros"**, barra de progreso y **Cancelar**; validaciones previas con mensajes claros (falta el DEM, DEM en coordenadas geográficas, faltan campos, línea y estación iguales).
+- **Resultado**: indicadores de color OK / Movidos / SKIP / Fuera del DEM / km de track, una línea de resumen (corrimiento medio y máximo, tramos con rodeo, giro cerrado y sin paso, km de track contra km en recta) y el **registro del cálculo** plegable.
+- Las capas de salida (VPs reubicados, Tracks de vibros y, si se pide, Transitabilidad con 3 clases de color) se agregan al proyecto en un **grupo "Track de vibros HH:MM"**, ya simbolizadas por Estado.
+- La ficha del vibro, las distancias y los corrimientos **se recuerdan** entre sesiones (QSettings). Textos en español e inglés, con ayuda "?" propia.
+- El cálculo es el mismo: la ventana ejecuta el algoritmo `gnsseismic:vibro_track`, que sigue en la Caja de herramientas > GNSSeismic > Sísmica para modelos y lotes.
+- Archivo nuevo `vibro_track_ui.py`; 2 pruebas nuevas (claves de i18n de la ventana). Probado sin pantalla en QGIS 3.34 con la ventana real: DEM sintético de 3 x 3 km, 330 VPs 3D, un ducto (offset con DIST_SEG) y una laguna (barrera): 284 OK, 10 movidos, 36 SKIP, 16,05 km de track; también "Sólo entidades seleccionadas", Cancelar y los mensajes de validación. Sin probar todavía en el QGIS de escritorio.
+
+## v2.80.0
+
+Nuevo módulo **Track de vibros (simulación vibroseis)**, fase 1. Ícono nuevo en el toolbar (quinto) y algoritmo de Processing en **Caja de herramientas > GNSSeismic > Sísmica** (`gnsseismic:vibro_track`), así se puede usar también en modelos y por lotes.
+
+- **Entradas.** DEM en CRS proyectado (metros), preplot de fuentes (cualquier capa de puntos; por defecto los campos `Track`/`Bin`/`Station_Text` de PREPLOT; "Sólo entidades seleccionadas" para trabajar sólo con fuentes), tipo 2D/3D, corrimientos máximos inline/crossline y la ficha del vibro (largo, ancho, cabeceo máx., rolido máx., pendiente máx. bajo la placa, radio de giro; valores por defecto de un vibro de ~30 t).
+- **Dos tipos de capas de exclusión.** *Offsets para vibrar* (ductos, pozos, casas, líneas eléctricas): no se vibra cerca pero se cruzan. *Barreras de tránsito* (lagunas, ríos, alambrados, cultivos): no se pasa ni se vibra. Cada una con su distancia general, o por entidad con un campo `DIST_SEG`/`BUFFER`. Se reproyectan solas al CRS del DEM.
+- **Transitabilidad anisotrópica.** El cabeceo y el rolido dependen del rumbo del vibro (una ladera se puede subir de frente pero no cruzar de costado); la huella tiene que caber en terreno apto; las zonas aptas aisladas de menos de 2 ha (configurable) se consideran inalcanzables (la zona más grande nunca se quita, y un río no borra la otra mitad del proyecto).
+- **Reubicación de VPs.** Se corre el VP lo mínimo posible: inline (2D y 3D) y crossline (sólo 3D, penalizado con un peso); si no hay posición válida queda SKIP. Estados: OK / MOVIDO / SKIP / FUERA_DEM, con Dx inline, Dy crossline, desplazamiento y coordenadas originales.
+- **Track.** Recta entre VPs consecutivos si es transitable; si no, A* con costo anisotrópico (16 vecinos) y simplificación por visibilidad, buscando rodeos hasta un desvío máximo (1500 m por defecto). Cada tramo trae longitud, recta, cabeceo y rolido máximos y radio de giro mínimo; estados OK / GIRO_CERRADO (curva más cerrada que el radio del vibro) / SIN_PASO.
+- **Salidas.** Capa de VPs reubicados y capa de tracks, simbolizadas por Estado; ráster opcional de transitabilidad (0 no transita / 1 transita / 2 transita y vibra); resumen en el registro (VPs movidos/SKIP, km de track contra km en recta).
+- Motor puro `vibro_track.py` (numpy; scipy opcional) con 9 pruebas nuevas (309 en total); algoritmo `vibro_track_algorithm.py`. Probado sin pantalla en QGIS 3.34 con un DEM sintético de 3 x 3 km (cañadón con vado, ducto, laguna, casa con offset en EPSG:4326) y 420 VPs 3D: 7 s. Sin probar todavía en QGIS de escritorio ni con un proyecto real.
+- Pendiente (fase 2): Hybrid A* que respete el radio de giro al trazar (hoy sólo lo verifica), cambio de línea y flota de vibros, y control de fold en 3D.
+
 ## v2.79.1
 
 Corrección de la 2.79.0 (reportada por el usuario): la casilla **"Bloque: solo filas de la consulta actual"** rechazaba consultas válidas con el aviso "primero escribe y ejecuta una consulta simple...". Ahora:

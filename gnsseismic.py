@@ -62,6 +62,8 @@ class GNSSeismicPlugin:
         self.cb_lang = None
         self._lbl_lang = None
         self.controller = None
+        self.provider = None
+        self.action_vibro = None
 
     def initGui(self):
         self.toolbar = self.iface.addToolBar("GNSSeismic")
@@ -80,6 +82,18 @@ class GNSSeismicPlugin:
             self.iface.addPluginToMenu(_MENU_NAME, action)
             self.actions.append((key, action))
 
+        # Track de vibros: algoritmo de Processing (vibro_track_algorithm.py),
+        # también disponible en la Caja de herramientas > GNSSeismic > Sísmica.
+        self._registrar_provider()
+        icon = _pick_theme_icon(["/mActionAddLine.svg", "/mIconLineLayer.svg",
+                                 "/mActionCaptureLine.svg"], icon_path)
+        text = i18n.t(lang, "vibro_track_title")
+        self.action_vibro = QAction(icon, text, self.iface.mainWindow())
+        self.action_vibro.setToolTip(i18n.t(lang, "vibro_track_tip"))
+        self.action_vibro.triggered.connect(self._abrir_vibro_track)
+        self.toolbar.addAction(self.action_vibro)
+        self.iface.addPluginToMenu(_MENU_NAME, self.action_vibro)
+
         self.toolbar.addSeparator()
         self._lbl_lang = QLabel(" " + i18n.t(lang, "lang_label") + " ")
         self.toolbar.addWidget(self._lbl_lang)
@@ -97,6 +111,18 @@ class GNSSeismicPlugin:
             except Exception:  # nosec B110
                 pass
         self.actions = []
+        if self.action_vibro is not None:
+            try:
+                self.iface.removePluginMenu(_MENU_NAME, self.action_vibro)
+            except Exception:  # nosec B110
+                pass
+            self.action_vibro = None
+        if self.provider is not None:
+            try:
+                QgsApplication.processingRegistry().removeProvider(self.provider)
+            except Exception:  # nosec B110
+                pass
+            self.provider = None
         if self.toolbar is not None:
             self.iface.mainWindow().removeToolBar(self.toolbar)
             self.toolbar.deleteLater()
@@ -106,6 +132,24 @@ class GNSSeismicPlugin:
         if self.controller is not None:
             self.controller.close_all_windows()
             self.controller = None
+
+    def _registrar_provider(self):
+        try:
+            from .vibro_track_algorithm import GNSSeismicProvider
+            self.provider = GNSSeismicProvider()
+            QgsApplication.processingRegistry().addProvider(self.provider)
+        except Exception as e:  # el resto del plugin funciona igual sin Processing
+            self.provider = None
+            try:
+                from qgis.core import QgsMessageLog
+                QgsMessageLog.logMessage("Track de vibros no disponible: %s" % e, "GNSSeismic")
+            except Exception:  # nosec B110
+                pass
+
+    def _abrir_vibro_track(self):
+        # Ventana propia con el estilo de las demás secciones (v2.81.0); el
+        # algoritmo sigue en la Caja de herramientas > GNSSeismic > Sísmica.
+        self._show_window("vibros")
 
     def _ensure_controller(self):
         # Se importa aquí (y no arriba del todo) para que QGIS pueda
@@ -131,5 +175,8 @@ class GNSSeismicPlugin:
             text = i18n.t(lang, section_title_keys[key])
             action.setText(text)
             action.setToolTip(text)
+        if self.action_vibro is not None:
+            self.action_vibro.setText(i18n.t(lang, "vibro_track_title"))
+            self.action_vibro.setToolTip(i18n.t(lang, "vibro_track_tip"))
         if self._lbl_lang is not None:
             self._lbl_lang.setText(" " + i18n.t(lang, "lang_label") + " ")
