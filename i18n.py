@@ -2037,6 +2037,62 @@ TR = {
         "es": "Proyectar sin transformación de datum (como la colectora / GPSeismic)",
         "en": "Project without datum transformation (like the data collector / GPSeismic)",
     },
+    # -- Base de Datos: Recalcular Este/Norte sin transformación de datum (v2.89.0)
+    "btn_recalcular_sin_datum": {
+        "es": "Recalcular Este/Norte sin transformación de datum...",
+        "en": "Recompute Easting/Northing without datum transformation...",
+    },
+    "tip_btn_recalcular_sin_datum": {
+        "es": "Corrige PREPLOT y POSTPLOT de proyectos creados o importados antes de la v2.89.0 (con EPSG:5344 pueden tener ~0.6 m de corrimiento). Primero muestra una previsualización; escribe recién al confirmar, con copia de seguridad de la base.",
+        "en": "Fixes PREPLOT and POSTPLOT of projects created or imported before v2.89.0 (with EPSG:5344 they may be shifted ~0.6 m). Shows a preview first; writes only after you confirm, with a backup of the database.",
+    },
+    "dlg_recalculo_sin_datum_title": {
+        "es": "Recalcular Este/Norte sin transformación de datum",
+        "en": "Recompute Easting/Northing without datum transformation",
+    },
+    "lbl_recalculo_intro": {
+        "es": "Registros cuyo Local_System es un CRS proyectado con datum distinto de WGS84 (CRS de trabajo: {crs}). Se proyecta sólo con el CRS geográfico del propio sistema, sin cambio de datum, como la colectora / GPSeismic. Todavía no se escribió nada.",
+        "en": "Records whose Local_System is a projected CRS with a datum other than WGS84 (working CRS: {crs}). Only the projection from the system's own geographic CRS is applied, with no datum change, like the data collector / GPSeismic. Nothing has been written yet.",
+    },
+    "lbl_recalculo_nota": {
+        "es": "Se van a actualizar {n} registros. PREPLOT conserva su Este/Norte de diseño y se le corrige la lat/lon; POSTPLOT conserva su lat/lon de campo y se le recalcula el Este/Norte (los subidos por el plugin, que no lo tenían, se completan con el CRS de trabajo). El corrimiento es la distancia en el plano entre el valor viejo y el nuevo. Antes de escribir se hace una copia de seguridad de la base junto al archivo original.",
+        "en": "{n} records will be updated. PREPLOT keeps its design Easting/Northing and its lat/lon is corrected; POSTPLOT keeps its field lat/lon and its Easting/Northing is recomputed (records uploaded by the plugin, which had none, are filled in with the working CRS). The shift is the grid distance between the old and the new value. A backup of the database is made next to the original file before writing.",
+    },
+    "col_rec_tabla": {"es": "Tabla", "en": "Table"},
+    "col_rec_accion": {"es": "Qué se corrige", "en": "What is corrected"},
+    "col_rec_revisados": {"es": "Revisados", "en": "Checked"},
+    "col_rec_cambian": {"es": "Cambian", "en": "Change"},
+    "col_rec_completar": {"es": "Se completan", "en": "Filled in"},
+    "col_rec_sin_cambio": {"es": "Ya correctos", "en": "Already correct"},
+    "col_rec_omitidos": {"es": "Omitidos", "en": "Skipped"},
+    "col_rec_medio": {"es": "Corrimiento medio (m)", "en": "Mean shift (m)"},
+    "col_rec_maximo": {"es": "Corrimiento máximo (m)", "en": "Max shift (m)"},
+    "rec_accion_preplot": {"es": "lat/lon (Este/Norte de diseño intacto)", "en": "lat/lon (design Easting/Northing kept)"},
+    "rec_accion_postplot": {"es": "Este/Norte (lat/lon de campo intacta)", "en": "Easting/Northing (field lat/lon kept)"},
+    "btn_recalculo_aplicar": {
+        "es": "Hacer copia de seguridad y aplicar",
+        "en": "Back up and apply",
+    },
+    "msg_recalculo_nada": {
+        "es": "No hay registros para corregir: todo PREPLOT y POSTPLOT ya está proyectado sin transformación de datum, o usa un CRS sobre WGS84 (donde no hay diferencia).",
+        "en": "There are no records to correct: all of PREPLOT and POSTPLOT is already projected without datum transformation, or uses a WGS84-based CRS (where there is no difference).",
+    },
+    "msg_recalculo_ok": {
+        "es": "Se actualizaron {n} de {previstos} registros.\n\nCopia de seguridad de la base anterior:\n{respaldo}",
+        "en": "{n} of {previstos} records were updated.\n\nBackup of the previous database:\n{respaldo}",
+    },
+    "err_recalculo_sin_datum": {
+        "es": "No se pudo recalcular: {error}\n\nNo se escribió nada en la base.",
+        "en": "Could not recompute: {error}\n\nNothing was written to the database.",
+    },
+    "err_recalculo_respaldo": {
+        "es": "No se pudo hacer la copia de seguridad de la base ({error}). No se escribió nada.",
+        "en": "Could not back up the database ({error}). Nothing was written.",
+    },
+    "err_recalculo_sin_pyproj": {
+        "es": "Esta herramienta necesita pyproj, que no está disponible en el Python de este QGIS.",
+        "en": "This tool needs pyproj, which is not available in this QGIS's Python.",
+    },
     "tip_proyectar_sin_datum": {
         "es": (
             "Activada (por defecto): el Este/Norte se calcula aplicando <b>sólo la proyección</b> "

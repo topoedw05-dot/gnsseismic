@@ -3061,9 +3061,18 @@ class TestI18n(unittest.TestCase):
         self.assertEqual(texto, i18n.TR["btn_close"][i18n.DEFAULT_LANG])
 
     def test_claves_proyectar_sin_datum(self):
-        for k in ("chk_proyectar_sin_datum", "tip_proyectar_sin_datum"):
+        for k in ("chk_proyectar_sin_datum", "tip_proyectar_sin_datum", "btn_recalcular_sin_datum",
+                  "dlg_recalculo_sin_datum_title", "lbl_recalculo_intro", "lbl_recalculo_nota",
+                  "msg_recalculo_ok", "msg_recalculo_nada", "err_recalculo_sin_datum", "err_recalculo_respaldo",
+                  "err_recalculo_sin_pyproj", "btn_recalculo_aplicar", "rec_accion_preplot", "rec_accion_postplot",
+                  "col_rec_tabla", "col_rec_medio", "col_rec_maximo"):
             self.assertIn(k, i18n.TR)
             self.assertTrue(i18n.TR[k].get("es") and i18n.TR[k].get("en"), k)
+        for lang in ("es", "en"):
+            texto = i18n.t(lang, "msg_recalculo_ok", n=7, previstos=8, respaldo="C:/x/proy_respaldo.sqlite")
+            self.assertIn("7", texto)
+            self.assertIn("proy_respaldo", texto)
+            self.assertIn("12", i18n.t(lang, "lbl_recalculo_nota", n=12))
 
 
 try:
@@ -3115,6 +3124,118 @@ class TestProyectarSinDatum(unittest.TestCase):
         este, norte = self._este_norte(lon, lat, 5344, True)
         self.assertAlmostEqual(este, 2507434.199, delta=1e-6)
         self.assertAlmostEqual(norte, 5862009.616, delta=1e-6)
+
+
+@unittest.skipIf(pyproj is None, "pyproj no disponible")
+class TestRecalculoDatum(unittest.TestCase):
+    """v2.89.0: herramienta "Recalcular Este/Norte sin transformación de datum"
+    (`recalculo_datum.py`) sobre una base con datos como los dejaba la v2.88.0."""
+
+    LAT = -37.391433738389786
+    LON = -68.91604832854019
+    E_OK, N_OK = 2507434.199, 5862009.616  # colectora / GPSeismic
+
+    def setUp(self):
+        import recalculo_datum as rd
+        self.rd = rd
+        self.tmp = tempfile.mkdtemp()
+        self.db_path = os.path.join(self.tmp, "proy.sqlite")
+        self.conn = db_schema.create_project_db(self.db_path, overwrite=True)
+        c5344 = pyproj.CRS.from_epsg(5344)
+        # Como lo hacía la v2.88.0: desde/hacia EPSG:4326 (con el Helmert).
+        self.helmert_fwd = pyproj.Transformer.from_crs(4326, c5344, always_xy=True)
+        self.helmert_inv = pyproj.Transformer.from_crs(c5344, 4326, always_xy=True)
+        self.sin_datum_inv = pyproj.Transformer.from_crs(c5344, c5344.geodetic_crs, always_xy=True)
+
+    def tearDown(self):
+        self.conn.close()
+        import shutil
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def _cargar(self):
+        lon_h, lat_h = self.helmert_inv.transform(self.E_OK, self.N_OK)
+        db_schema.insert_rows(self.conn, "PREPLOT", db_schema.PREPLOT_COLUMNS, [
+            {"Station_Text": "P1", "Local_Easting": self.E_OK, "Local_Northing": self.N_OK,
+             "WGS84_Latitude": lat_h, "WGS84_Longitude": lon_h, "Local_System": "EPSG:5344"},
+            {"Station_Text": "P2", "Local_Easting": 500000.0, "Local_Northing": 6000000.0,
+             "WGS84_Latitude": -36.0, "WGS84_Longitude": -69.0, "Local_System": "EPSG:32719"},  # WGS84: no se toca
+        ])
+        e_h, n_h = self.helmert_fwd.transform(self.LON, self.LAT)
+        db_schema.insert_rows(self.conn, "POSTPLOT", db_schema.POSTPLOT_COLUMNS, [
+            {"Station_Text": "S1", "WGS84_Latitude": self.LAT, "WGS84_Longitude": self.LON},  # subido por el plugin
+            {"Station_Text": "S2", "WGS84_Latitude": self.LAT, "WGS84_Longitude": self.LON,
+             "Local_Easting": e_h, "Local_Northing": n_h, "Local_System": "EPSG:5344"},
+            {"Station_Text": "S3", "WGS84_Latitude": self.LAT, "WGS84_Longitude": self.LON,
+             "Local_Easting": self.E_OK, "Local_Northing": self.N_OK, "Local_System": "EPSG:5344"},  # ya bien
+            {"Station_Text": "S4", "WGS84_Latitude": None, "WGS84_Longitude": None},
+        ])
+
+    def _fila(self, tabla, nombre, cols):
+        return self.conn.execute(f"SELECT {cols} FROM {tabla} WHERE Station_Text = ?", (nombre,)).fetchone()
+
+    def test_plan_no_escribe_y_resume(self):
+        self._cargar()
+        plan = self.rd.planificar(self.conn, "EPSG:5344")
+        pre, post = plan.resumenes["PREPLOT"], plan.resumenes["POSTPLOT"]
+        self.assertEqual((pre.revisados, pre.cambian, pre.omitidos), (2, 1, 1))
+        self.assertEqual((post.revisados, post.cambian, post.completar, post.sin_cambio, post.omitidos), (4, 1, 1, 1, 1))
+        self.assertAlmostEqual(pre.maximo_m, 0.67, delta=0.03)
+        self.assertAlmostEqual(post.medio_m, 0.67, delta=0.03)
+        self.assertEqual(plan.n_escrituras, 3)
+        # Nada escrito todavía.
+        self.assertIsNone(self._fila("POSTPLOT", "S1", "Local_Easting")[0])
+
+    def test_aplicar_corrige_preplot_y_postplot(self):
+        self._cargar()
+        plan = self.rd.planificar(self.conn, "EPSG:5344")
+        self.assertEqual(self.rd.aplicar(self.conn, plan), 3)
+        # PREPLOT: Este/Norte de diseño intacto, lat/lon sin datum.
+        e, n, lat, lon = self._fila("PREPLOT", "P1", "Local_Easting, Local_Northing, WGS84_Latitude, WGS84_Longitude")
+        self.assertEqual((e, n), (self.E_OK, self.N_OK))
+        lon_ok, lat_ok = self.sin_datum_inv.transform(self.E_OK, self.N_OK)
+        self.assertAlmostEqual(lat, lat_ok, delta=1e-10)
+        self.assertAlmostEqual(lon, lon_ok, delta=1e-10)
+        # POSTPLOT: completado y recalculado = lo de la colectora (±1 mm).
+        for nombre in ("S1", "S2"):
+            e, n, sistema = self._fila("POSTPLOT", nombre, "Local_Easting, Local_Northing, Local_System")
+            self.assertAlmostEqual(e, self.E_OK, delta=0.001)
+            self.assertAlmostEqual(n, self.N_OK, delta=0.001)
+            self.assertEqual(sistema, "EPSG:5344")
+        # Lat/lon de campo de POSTPLOT no se toca; el PREPLOT sobre WGS84 tampoco.
+        self.assertEqual(self._fila("POSTPLOT", "S2", "WGS84_Latitude")[0], self.LAT)
+        self.assertEqual(self._fila("PREPLOT", "P2", "WGS84_Latitude")[0], -36.0)
+        # Volver a planificar: ya no queda nada por hacer.
+        self.assertEqual(self.rd.planificar(self.conn, "EPSG:5344").n_escrituras, 0)
+
+    def test_no_pisa_un_registro_cambiado_despues_de_planificar(self):
+        self._cargar()
+        plan = self.rd.planificar(self.conn, "EPSG:5344")
+        self.conn.execute("UPDATE POSTPLOT SET Local_Easting = 1.0 WHERE Station_Text = 'S2'")
+        self.conn.commit()
+        self.assertEqual(self.rd.aplicar(self.conn, plan), 2)
+        self.assertEqual(self._fila("POSTPLOT", "S2", "Local_Easting")[0], 1.0)
+
+    def test_sin_completar_si_el_crs_de_trabajo_es_wgs84(self):
+        self._cargar()
+        plan = self.rd.planificar(self.conn, "EPSG:32719")
+        self.assertEqual(plan.resumenes["POSTPLOT"].completar, 0)
+
+    def test_respaldo_conserva_los_datos_anteriores(self):
+        self._cargar()
+        ruta = self.rd.respaldar(self.conn, self.db_path)
+        self.assertTrue(os.path.isfile(ruta))
+        self.assertIn("_respaldo_sin_datum_", os.path.basename(ruta))
+        self.rd.aplicar(self.conn, self.rd.planificar(self.conn, "EPSG:5344"))
+        bk = sqlite3.connect(ruta)
+        try:
+            self.assertIsNone(bk.execute("SELECT Local_Easting FROM POSTPLOT WHERE Station_Text='S1'").fetchone()[0])
+        finally:
+            bk.close()
+
+    def test_proyector_solo_para_datum_distinto_de_wgs84(self):
+        self.assertIsNotNone(self.rd.crear_proyector("EPSG:5344"))
+        for s in ("EPSG:32719", "EPSG:4326", "EPSG:5340", "", None, "no-es-un-crs"):
+            self.assertIsNone(self.rd.crear_proyector(s), s)
 
 
 # Extracto real y sin modificar de un archivo .qld (RP_QC_19-08-26_final.qld,

@@ -128,6 +128,7 @@ from . import ggf_reader
 from . import vemos
 from . import velar_ar
 from . import qld_reader
+from . import recalculo_datum
 from . import i18n
 
 
@@ -3693,6 +3694,112 @@ class GNSSeismicController(QWidget):
         # que leer).
         self._poblar_columnas_buscar_reemplazar()
         self._poblar_columnas_wizard_bd(forzar=True)
+
+    # -- Recalcular Este/Norte sin transformación de datum (v2.89.0) -------
+    # Para proyectos creados/importados antes de la opción "Proyectar sin
+    # transformación de datum": ver `recalculo_datum.py`. PREPLOT conserva su
+    # Este/Norte de diseño y se le recalcula la lat/lon; POSTPLOT conserva su
+    # lat/lon de campo y se le recalcula (o completa) el Este/Norte. Primero
+    # una previsualización; recién al confirmar, copia de seguridad y escritura.
+    def _ruta_archivo_conexion(self):
+        """Ruta del archivo de la conexión abierta (en modo compartido, la copia
+        local del editor), o `self.db_path` como respaldo."""
+        try:
+            for _seq, nombre, archivo in self.conn.execute("PRAGMA database_list").fetchall():
+                if nombre == "main" and archivo:
+                    return archivo
+        except Exception:
+            pass
+        return self.db_path
+
+    @staticmethod
+    def _texto_metros(valor):
+        return "-" if valor is None else f"{valor:.3f}"
+
+    @_escritura()
+    def recalcular_sin_datum_bd(self):
+        if not self._require_project():
+            return
+        crs = self._working_crs()
+        crs_id = crs.authid() or crs.toWkt()
+        try:
+            plan = recalculo_datum.planificar(self.conn, crs_id)
+        except ImportError:
+            QMessageBox.warning(self, self.t("err_title"), self.t("err_recalculo_sin_pyproj"))
+            return
+        except Exception as e:
+            QMessageBox.critical(self, self.t("err_title"), self.t("err_recalculo_sin_datum", error=e))
+            return
+        if plan.n_escrituras == 0:
+            QMessageBox.information(self, self.t("dlg_recalculo_sin_datum_title"), self.t("msg_recalculo_nada"))
+            return
+        if not self._confirmar_recalculo_sin_datum(plan, crs_id):
+            return
+        ruta_db = self._ruta_archivo_conexion()
+        try:
+            respaldo = recalculo_datum.respaldar(self.conn, ruta_db)
+        except Exception as e:
+            QMessageBox.critical(self, self.t("err_title"), self.t("err_recalculo_respaldo", error=e))
+            return
+        try:
+            n = recalculo_datum.aplicar(self.conn, plan)
+        except Exception as e:
+            QMessageBox.critical(
+                self, self.t("err_title"), self.t("err_recalculo_sin_datum", error=e) + "\n\n" + respaldo,
+            )
+            return
+        self.actualizar_conteos()
+        QMessageBox.information(
+            self, self.t("dlg_recalculo_sin_datum_title"),
+            self.t("msg_recalculo_ok", n=n, previstos=plan.n_escrituras, respaldo=respaldo),
+        )
+
+    def _confirmar_recalculo_sin_datum(self, plan, crs_id) -> bool:
+        """Previsualización: por tabla, cuántos registros se revisan, cuántos
+        cambian, cuántos se completan, y el corrimiento medio/máximo."""
+        dlg = QDialog(self)
+        dlg.setWindowTitle(self.t("dlg_recalculo_sin_datum_title"))
+        v = QVBoxLayout(dlg)
+        intro = QLabel(self.t("lbl_recalculo_intro", crs=crs_id if len(crs_id) < 40 else crs_id[:40] + "..."))
+        intro.setWordWrap(True)
+        v.addWidget(intro)
+        claves = ("col_rec_tabla", "col_rec_accion", "col_rec_revisados", "col_rec_cambian",
+                  "col_rec_completar", "col_rec_sin_cambio", "col_rec_omitidos", "col_rec_medio", "col_rec_maximo")
+        tbl = QTableWidget(0, len(claves))
+        tbl.setHorizontalHeaderLabels([self.t(k) for k in claves])
+        tbl.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        tbl.verticalHeader().setVisible(False)
+        acciones = {"PREPLOT": "rec_accion_preplot", "POSTPLOT": "rec_accion_postplot"}
+        for tabla in ("PREPLOT", "POSTPLOT"):
+            r = plan.resumenes.get(tabla)
+            if r is None:
+                continue
+            fila = tbl.rowCount()
+            tbl.insertRow(fila)
+            valores = (tabla, self.t(acciones[tabla]), r.revisados, r.cambian, r.completar, r.sin_cambio,
+                       r.omitidos, self._texto_metros(r.medio_m), self._texto_metros(r.maximo_m))
+            for col, val in enumerate(valores):
+                tbl.setItem(fila, col, QTableWidgetItem(str(val)))
+        tbl.resizeColumnsToContents()
+        tbl.setMinimumWidth(min(1000, tbl.horizontalHeader().length() + 30))
+        tbl.setMaximumHeight(110)
+        v.addWidget(tbl)
+        nota = QLabel(self.t("lbl_recalculo_nota", n=plan.n_escrituras))
+        nota.setWordWrap(True)
+        nota.setStyleSheet(ESTILO_ROTULO_TENUE)
+        v.addWidget(nota)
+        fila_btn = QHBoxLayout()
+        fila_btn.addStretch(1)
+        btn_cancelar = QPushButton(self.t("btn_cancel"))
+        btn_cancelar.clicked.connect(dlg.reject)
+        btn_aplicar = QPushButton(self.t("btn_recalculo_aplicar"))
+        btn_aplicar.setDefault(True)
+        btn_aplicar.clicked.connect(dlg.accept)
+        fila_btn.addWidget(btn_cancelar)
+        fila_btn.addWidget(btn_aplicar)
+        v.addLayout(fila_btn)
+        resultado = (dlg.exec if hasattr(dlg, "exec") else dlg.exec_)()
+        return resultado == _valor_enum(QDialog, "Accepted", "DialogCode")
 
     def _require_project(self) -> bool:
         if self.conn is None:
@@ -9849,6 +9956,12 @@ class GNSSeismicController(QWidget):
             self._reg(accion, "tip_" + key, kind="tooltip")
             accion.triggered.connect(slot)
             menu_consultas.addAction(accion)
+        # v2.89.0: corrección de proyectos existentes (ver `recalculo_datum.py`).
+        menu_consultas.addSeparator()
+        accion_sin_datum = self._reg(QAction(menu_consultas), "btn_recalcular_sin_datum")
+        self._reg(accion_sin_datum, "tip_btn_recalcular_sin_datum", kind="tooltip")
+        accion_sin_datum.triggered.connect(self.recalcular_sin_datum_bd)
+        menu_consultas.addAction(accion_sin_datum)
         self.btn_mas_consultas.setMenu(menu_consultas)
         fila_preset.addWidget(self.btn_mas_consultas)
         col_sql.addLayout(fila_preset)
