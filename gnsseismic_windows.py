@@ -422,6 +422,34 @@ def _transform_xy(x, y, src_crs: QgsCoordinateReferenceSystem, dst_crs: QgsCoord
     return pt.x(), pt.y()
 
 
+def _crs_geografico_de(crs: QgsCoordinateReferenceSystem, respaldo: QgsCoordinateReferenceSystem):
+    """CRS geográfico (lat/lon) del propio datum de `crs` -- p.ej.
+    EPSG:5340 (POSGAR 2007) para EPSG:5344 (POSGAR 2007 / Argentina 2).
+    Transformar de este CRS a `crs` es SÓLO la proyección, sin ningún
+    cambio de datum (ver `GNSSeismicController._crs_latlon` y la v2.89.0
+    en el docstring de `_factor_escala_convergencia`). Si `crs` ya es
+    geográfico se devuelve tal cual. `toGeographicCrs()` existe desde
+    QGIS 3.24; en versiones anteriores se usa `geographicCrsAuthId()`.
+    Si nada de eso da un CRS válido, devuelve `respaldo` (EPSG:4326)."""
+    if crs is None or not crs.isValid():
+        return respaldo
+    if crs.isGeographic():
+        return crs
+    try:
+        geo = crs.toGeographicCrs()
+        if geo.isValid():
+            return geo
+    except AttributeError:
+        pass
+    try:
+        geo = QgsCoordinateReferenceSystem(crs.geographicCrsAuthId())
+        if geo.isValid():
+            return geo
+    except Exception:
+        pass
+    return respaldo
+
+
 def _factor_escala_convergencia(lon_wgs84: float, lat_wgs84: float, working_crs: QgsCoordinateReferenceSystem):
     """Factor de escala (point scale factor) y convergencia meridiana
     (grid convergence) de la proyección `working_crs` en el punto
@@ -474,8 +502,29 @@ def _factor_escala_convergencia(lon_wgs84: float, lat_wgs84: float, working_crs:
        WGS84 (realización actual) por el movimiento de la placa
        sudamericana. Con EPSG:22172/22182 (POSGAR 98/94, datums
        prácticamente coincidentes con WGS84) la diferencia es
-       prácticamente nula. Esto es una decisión de qué CRS de trabajo
-       elegir, no un error de cálculo de este plugin ni de GPSeismic.
+       prácticamente nula.
+
+       CORREGIDO en la v2.89.0: la conclusión de la v2.58.0 de que esto
+       era "sólo una decisión de qué CRS de trabajo elegir" era
+       incorrecta. Con EPSG:5344 la diferencia (~0.22 m Este / ~0.63 m
+       Norte en el punto lat -37.391433738389786, lon
+       -68.91604832854019: colectora 2507434.199 / 5862009.616, plugin
+       2507434.417 / 5862010.244) sale de que el plugin transformaba
+       desde EPSG:4326 y QGIS/PROJ elige "Inverse of POSGAR 2007 to WGS
+       84 (2)", un Helmert de 0.5 m de precisión. La colectora y
+       GPSeismic, en cambio, sólo PROYECTAN la lat/lon, sin cambio de
+       datum (lo mismo que usar "POSGAR 2007 to WGS 84 (1)", la
+       transformación nula). En RTK la lat/lon del archivo de campo ya
+       está en el marco de la base (que se cargó en POSGAR 2007), así
+       que aplicarle ese Helmert es un error del plugin, no una elección
+       de CRS. Desde la v2.89.0, con la opción "Proyectar sin
+       transformación de datum" de "Importar datos de campo" (activada
+       por defecto, guardada por proyecto), la lat/lon se interpreta en
+       el CRS geográfico del propio CRS de trabajo
+       (`_crs_geografico_de`, p.ej. EPSG:5340) y pasar a Este/Norte es
+       sólo la proyección -- ver `GNSSeismicController._crs_latlon`.
+       Con la opción apagada se conserva el comportamiento anterior
+       (desde EPSG:4326, con la transformación de datum que elija QGIS).
 
     Usa `pyproj` (ya incluido en el entorno de Python de QGIS) a partir
     del WKT del CRS de trabajo. Si `working_crs` es geográfico (sin
@@ -2304,6 +2353,61 @@ class GNSSeismicController(QWidget):
                 return crs
         return self.crs_wgs84
 
+    # -- Proyectar sin transformación de datum (v2.89.0) -----------------
+    # La colectora (Trimble Access, etc.) y GPSeismic pasan la lat/lon de
+    # cada punto a Este/Norte con SÓLO la proyección del sistema de
+    # coordenadas, sin cambio de datum: en RTK esa lat/lon ya está en el
+    # marco de la base. El plugin, hasta la v2.88.0, transformaba desde
+    # EPSG:4326 y QGIS metía un Helmert (con EPSG:5344, "Inverse of POSGAR
+    # 2007 to WGS 84 (2)", ~0.22 m E / ~0.63 m N). Con la opción activada
+    # (por defecto) TODA conversión lat/lon <-> CRS de trabajo del plugin
+    # (previsualización, comparación con PREPLOT, subida, exportaciones,
+    # PREPLOT/QLD, consultas con coordenadas geográficas) usa como CRS de
+    # la lat/lon el geográfico del propio CRS de trabajo; con la opción
+    # apagada, EPSG:4326 como antes. Ver `_factor_escala_convergencia`.
+    CLAVE_AJUSTE_SIN_DATUM = "proyectar_sin_datum"
+
+    def _proyectar_sin_datum(self) -> bool:
+        chk = getattr(self, "chk_proyectar_sin_datum", None)
+        return True if chk is None else chk.isChecked()
+
+    def _crs_latlon(self) -> QgsCoordinateReferenceSystem:
+        """CRS en que se interpreta la lat/lon de los puntos (archivos de
+        campo, columnas WGS84_* de la base) al pasarla al CRS de trabajo
+        o al volver de él."""
+        if not self._proyectar_sin_datum():
+            return self.crs_wgs84
+        return _crs_geografico_de(self._working_crs(), self.crs_wgs84)
+
+    def _cargar_ajuste_sin_datum(self):
+        """Al abrir/crear/cambiar de proyecto: lee la opción guardada (si
+        el proyecto todavía no la tiene, queda ACTIVADA)."""
+        chk = getattr(self, "chk_proyectar_sin_datum", None)
+        if chk is None:
+            return
+        valor = None
+        if self.conn is not None:
+            valor = db_schema.get_project_setting(self.conn, self.CLAVE_AJUSTE_SIN_DATUM)
+        activo = True if valor in (None, "") else str(valor).strip() not in ("0", "false", "False")
+        chk.blockSignals(True)
+        chk.setChecked(activo)
+        chk.blockSignals(False)
+
+    @_escritura(silencioso=True)
+    def _guardar_ajuste_sin_datum(self):
+        if self.conn is None or getattr(self, "chk_proyectar_sin_datum", None) is None:
+            return
+        db_schema.set_project_setting(
+            self.conn, self.CLAVE_AJUSTE_SIN_DATUM, "1" if self.chk_proyectar_sin_datum.isChecked() else "0",
+        )
+
+    def _on_proyectar_sin_datum_cambio(self, *_args):
+        """Guarda la opción con el proyecto y, si ya hay previsualización,
+        la vuelve a armar (Este/Norte, comparación con PREPLOT, mapa)."""
+        self._guardar_ajuste_sin_datum()
+        if self._import_preview:
+            self.previsualizar_dc(mostrar_aviso=False)
+
     def _zoom_canvas_a_capa(self, layer):
         """Centra el canvas de QGIS en la extensión de `layer` (usado por
         todas las capas provisionales/de resultado que crea el plugin --
@@ -2419,12 +2523,12 @@ class GNSSeismicController(QWidget):
         en el CRS ACTUAL DEL CANVAS (`QgsProject.instance().crs()`), que no
         es necesariamente el CRS de trabajo del plugin (`_working_crs()`,
         ver la nota de `_zoom_canvas_a_capa` sobre esta misma distinción);
-        se convierte siempre a lat/lon WGS84 con `_transform_xy`, antes de
-        llenar los spinbox, porque es lo que espera
-        `_factor_combinado_proyecto`."""
+        se convierte siempre a lat/lon (`_crs_latlon()`, v2.89.0) con
+        `_transform_xy`, antes de llenar los spinbox, porque es lo que
+        espera `_factor_combinado_proyecto`."""
         canvas = self.iface.mapCanvas()
         canvas_crs = canvas.mapSettings().destinationCrs()
-        lon, lat = _transform_xy(point.x(), point.y(), canvas_crs, self.crs_wgs84, self.project)
+        lon, lat = _transform_xy(point.x(), point.y(), canvas_crs, self._crs_latlon(), self.project)
         self.spin_factor_escala_lat.setValue(lat)
         self.spin_factor_escala_lon.setValue(lon)
         self.lbl_factor_escala_status.setText(self.t("status_factor_escala_tomado", lat=lat, lon=lon))
@@ -3399,6 +3503,7 @@ class GNSSeismicController(QWidget):
         (geoide, CRS, factor de escala, tipo de levantamiento, conteos)."""
         self._cargar_geoide_guardado()
         self._cargar_crs_guardado()
+        self._cargar_ajuste_sin_datum()
         self._cargar_factor_escala_guardado()
         self._cargar_config_survey_guardada()
         self.actualizar_conteos()
@@ -4376,12 +4481,10 @@ class GNSSeismicController(QWidget):
             return
 
         dest_crs = self._working_crs()
+        crs_latlon = self._crs_latlon()
         filas = []
         for p in puntos:
-            if dest_crs != self.crs_wgs84:
-                lon, lat = _transform_xy(p.x, p.y, dest_crs, self.crs_wgs84, self.project)
-            else:
-                lon, lat = p.x, p.y
+            lon, lat = _transform_xy(p.x, p.y, dest_crs, crs_latlon, self.project)
             filas.append({
                 "Station_Text": p.name,
                 "Station_Value": punto_nombre.station_value_numerico(p.name),
@@ -4556,10 +4659,11 @@ class GNSSeismicController(QWidget):
 
         line_digits = self.spn_ext_digitos_linea.value()
         dest_crs = self._working_crs()
+        crs_latlon = self._crs_latlon()
         origen = os.path.basename(path)
         nuevas = []
         for p in qf.points:
-            x, y = _transform_xy(p.lon, p.lat, self.crs_wgs84, dest_crs, self.project)
+            x, y = _transform_xy(p.lon, p.lat, crs_latlon, dest_crs, self.project)
             track, bin_ = _track_bin_heuristic(p.name, line_digits)
             nuevas.append({
                 "origen": origen, "nombre": p.name, "track": track, "bin": bin_,
@@ -4794,12 +4898,10 @@ class GNSSeismicController(QWidget):
 
         processor = self.txt_preplot_ext_processor.text().strip() or None
         dest_crs = self._working_crs()
+        crs_latlon = self._crs_latlon()
         filas = []
         for f in seleccionados:
-            if dest_crs != self.crs_wgs84:
-                lon, lat = _transform_xy(f["x"], f["y"], dest_crs, self.crs_wgs84, self.project)
-            else:
-                lon, lat = f["x"], f["y"]
+            lon, lat = _transform_xy(f["x"], f["y"], dest_crs, crs_latlon, self.project)
             filas.append({
                 "Station_Text": f["nombre"],
                 "Station_Value": punto_nombre.station_value_numerico(f["nombre"]),
@@ -4927,6 +5029,16 @@ class GNSSeismicController(QWidget):
         self.chk_aplicar_geoid.setEnabled(False)
         self.chk_aplicar_geoid.setToolTip(self.t("tip_apply_geoid_disabled"))
         v_origen.addWidget(self.chk_aplicar_geoid)
+
+        # v2.89.0: Este/Norte sólo con la proyección (sin cambio de datum),
+        # como la colectora y GPSeismic -- ver `_crs_latlon`.
+        fila_sin_datum = QHBoxLayout()
+        self.chk_proyectar_sin_datum = self._reg(QCheckBox(), "chk_proyectar_sin_datum")
+        self.chk_proyectar_sin_datum.setChecked(True)
+        fila_sin_datum.addWidget(self.chk_proyectar_sin_datum, 1)
+        fila_sin_datum.addWidget(self._crear_icono_info("tip_proyectar_sin_datum"))
+        v_origen.addLayout(fila_sin_datum)
+        self.chk_proyectar_sin_datum.toggled.connect(self._on_proyectar_sin_datum_cambio)
 
         # "Previsualizar": botón secundario y discreto, debajo de los
         # parámetros técnicos (alineado a la derecha, sin ocupar todo el ancho).
@@ -5639,7 +5751,7 @@ class GNSSeismicController(QWidget):
         """Columnas "sin corrección de época" de la previsualización."""
         if fila.get("epoca_corregida"):
             e0, n0 = _transform_xy(
-                fila["lon_sin_epoca"], fila["lat_sin_epoca"], self.crs_wgs84, self._working_crs(), self.project,
+                fila["lon_sin_epoca"], fila["lat_sin_epoca"], self._crs_latlon(), self._working_crs(), self.project,
             )
             textos = (f"{e0:.3f}", f"{n0:.3f}", f"{fila['epoca_desplaz_m']:.3f}", f"{fila['epoca_obs']:.3f}")
         else:
@@ -7114,7 +7226,7 @@ class GNSSeismicController(QWidget):
             # pedido explícito del usuario junto con las de la
             # previsualización principal, reutilizando el mismo
             # `_transform_xy`.
-            este_libre, norte_libre = _transform_xy(f["lon"], f["lat"], self.crs_wgs84, dest_crs, self.project)
+            este_libre, norte_libre = _transform_xy(f["lon"], f["lat"], self._crs_latlon(), dest_crs, self.project)
             self._set_correccion_base_readonly_cell(row, CORR_BASE_COL_ESTE_LIBRE, f"{este_libre:.3f}")
             self._set_correccion_base_readonly_cell(row, CORR_BASE_COL_NORTE_LIBRE, f"{norte_libre:.3f}")
 
@@ -7130,7 +7242,7 @@ class GNSSeismicController(QWidget):
                 # sólo escribió un borrador todavía sin aplicar), igual
                 # criterio que ya usa el "Estado" de esta misma fila.
                 este_corr, norte_corr = _transform_xy(
-                    aplicada["lon"], aplicada["lat"], self.crs_wgs84, dest_crs, self.project,
+                    aplicada["lon"], aplicada["lat"], self._crs_latlon(), dest_crs, self.project,
                 )
                 texto_este_corr = f"{este_corr:.3f}"
                 texto_norte_corr = f"{norte_corr:.3f}"
@@ -7531,9 +7643,10 @@ class GNSSeismicController(QWidget):
         dest_crs = self._working_crs()
         line_digits = int(self.spn_digitos_linea.value()) if hasattr(self, "spn_digitos_linea") else 0
         self._preplot_track_azimuths = self._calcular_preplot_track_azimuths(dest_crs, line_digits)
+        crs_latlon = self._crs_latlon()
         levantado = []
         for fila in self._import_preview:
-            x, y = _transform_xy(fila["lon"], fila["lat"], self.crs_wgs84, dest_crs, self.project)
+            x, y = _transform_xy(fila["lon"], fila["lat"], crs_latlon, dest_crs, self.project)
             levantado.append({"name": fila["nombre"], "x": x, "y": y, "z": fila["altura_wgs84"]})
 
         tolerancia = self.spn_tolerancia_import.value()
@@ -7734,7 +7847,7 @@ class GNSSeismicController(QWidget):
             # que ya usa `_ejecutar_comparacion_preview` para comparar
             # contra PREPLOT, nunca antes usado para mostrar la
             # coordenada propia del punto en esta tabla).
-            este, norte = _transform_xy(fila["lon"], fila["lat"], self.crs_wgs84, self._working_crs(), self.project)
+            este, norte = _transform_xy(fila["lon"], fila["lat"], self._crs_latlon(), self._working_crs(), self.project)
             self._set_preview_readonly_cell(row, PREVIEW_COL_ESTE, f"{este:.3f}")
             self._set_preview_readonly_cell(row, PREVIEW_COL_NORTE, f"{norte:.3f}")
             self._render_epoca_cells(row, fila)
@@ -8053,10 +8166,11 @@ class GNSSeismicController(QWidget):
             ")"
         )
         dest_crs = self._working_crs()
+        crs_latlon = self._crs_latlon()
         filas_sql = []
         for idx, fila in enumerate(self._import_preview):
             try:
-                este, norte = _transform_xy(fila["lon"], fila["lat"], self.crs_wgs84, dest_crs, self.project)
+                este, norte = _transform_xy(fila["lon"], fila["lat"], crs_latlon, dest_crs, self.project)
             except Exception:
                 este, norte = None, None
             if fila.get("subido"):
@@ -8495,7 +8609,8 @@ class GNSSeismicController(QWidget):
                 pass
             self._filtro_preview_layer = None
 
-        layer = QgsVectorLayer("Point?crs=EPSG:4326", self.t("layer_preview_filtro"), "memory")
+        layer = QgsVectorLayer("Point", self.t("layer_preview_filtro"), "memory")
+        layer.setCrs(self._crs_latlon())
         prov = layer.dataProvider()
         prov.addAttributes([
             QgsField("nombre", FIELD_STRING),
@@ -8606,7 +8721,8 @@ class GNSSeismicController(QWidget):
         if not path.lower().endswith(ext):
             path += ext
 
-        layer = QgsVectorLayer("Point?crs=EPSG:4326", "exportacion", "memory")
+        layer = QgsVectorLayer("Point", "exportacion", "memory")
+        layer.setCrs(self._crs_latlon())
         prov = layer.dataProvider()
         columnas_extra = ["nombre", "track", "bin", "descriptor", "tipo", "calidad", "comentario", "hi"]
         prov.addAttributes([QgsField(c, FIELD_STRING) for c in columnas_extra])
@@ -9042,7 +9158,8 @@ class GNSSeismicController(QWidget):
         self._llenar_tabla_preview()
 
     def _crear_capa_puntos_dc(self, puntos):
-        layer = QgsVectorLayer("Point?crs=EPSG:4326", self.t("layer_dc_points"), "memory")
+        layer = QgsVectorLayer("Point", self.t("layer_dc_points"), "memory")
+        layer.setCrs(self._crs_latlon())
         prov = layer.dataProvider()
         prov.addAttributes([
             QgsField("nombre", FIELD_STRING),
@@ -9131,7 +9248,8 @@ class GNSSeismicController(QWidget):
         else:
             nombre_capa = self.t("layer_preview_provisional")
 
-        layer = QgsVectorLayer("Point?crs=EPSG:4326", nombre_capa, "memory")
+        layer = QgsVectorLayer("Point", nombre_capa, "memory")
+        layer.setCrs(self._crs_latlon())
         prov = layer.dataProvider()
         prov.addAttributes([
             QgsField("nombre", FIELD_STRING),
@@ -9538,10 +9656,11 @@ class GNSSeismicController(QWidget):
         except ValueError as e:
             clave = "cmp_err_sql_sin_nombre" if str(e) == "no_name" else "cmp_err_sql_sin_coords"
             raise ValueError(self.t(clave))
+        crs_latlon = self._crs_latlon()
         puntos = []
         for p in crudos:
             if p["kind"] == "geo":
-                x, y = _transform_xy(p["a"], p["b"], self.crs_wgs84, dest_crs, self.project)
+                x, y = _transform_xy(p["a"], p["b"], crs_latlon, dest_crs, self.project)
             else:
                 x, y = p["a"], p["b"]
             puntos.append({"name": p["name"], "x": x, "y": y, "z": p["z"]})
@@ -9588,17 +9707,32 @@ class GNSSeismicController(QWidget):
         """Lee Station_Text/coordenadas WGS84 de `tabla` (POSTPLOT o
         PREPLOT) y las transforma a `dest_crs`. Se usa tanto para el
         lado "levantado" de la comparación como, cuando la fuente de
-        diseño elegida es PREPLOT, para ese mismo lado de diseño."""
+        diseño elegida es PREPLOT, para ese mismo lado de diseño.
+
+        v2.89.0: si el punto ya trae su Este/Norte guardado
+        (Local_Easting/Local_Northing) y su Local_System es el propio
+        `dest_crs`, se usa ese valor tal cual en vez de recalcularlo
+        desde lat/lon. Así un PREPLOT creado antes de la opción
+        "Proyectar sin transformación de datum" (con su lat/lon obtenida
+        por la transformación de datum de QGIS) se sigue comparando
+        contra su coordenada plana de diseño real, sin el corrimiento de
+        ~0.6 m que aparecería al reproyectar esa lat/lon de otra forma."""
         cur = self.conn.execute(
             # `tabla` siempre es "POSTPLOT" o "PREPLOT", pasado hardcodeado por el propio plugin (ver docstring de este método)
-            f"SELECT Station_Text, WGS84_Latitude, WGS84_Longitude, WGS84_Height FROM {tabla} "  # nosec B608
+            f"SELECT Station_Text, WGS84_Latitude, WGS84_Longitude, WGS84_Height, "  # nosec B608
+            f"Local_Easting, Local_Northing, Local_System FROM {tabla} "
             f"WHERE WGS84_Latitude IS NOT NULL AND WGS84_Longitude IS NOT NULL"
         )
+        crs_latlon = self._crs_latlon()
+        dest_id = (dest_crs.authid() or "").strip().upper()
         puntos = []
-        for name, lat, lon, height in cur.fetchall():
+        for name, lat, lon, height, este, norte, sistema in cur.fetchall():
             if name is None:
                 continue
-            x, y = _transform_xy(lon, lat, self.crs_wgs84, dest_crs, self.project)
+            if este is not None and norte is not None and dest_id and str(sistema or "").strip().upper() == dest_id:
+                x, y = float(este), float(norte)
+            else:
+                x, y = _transform_xy(lon, lat, crs_latlon, dest_crs, self.project)
             puntos.append({"name": str(name).strip(), "x": x, "y": y, "z": height, "lat": lat, "lon": lon})
         return puntos
 
@@ -9627,6 +9761,7 @@ class GNSSeismicController(QWidget):
         except Exception:
             return {}
 
+        crs_latlon = self._crs_latlon()
         grupos: "dict[str, list]" = {}
         for name, track, bin_, station_value, lat, lon in filas:
             name = (str(name).strip() if name is not None else "")
@@ -9645,7 +9780,7 @@ class GNSSeismicController(QWidget):
                     orden = float(bin_heur) if bin_heur is not None else 0.0
                 except ValueError:
                     orden = 0.0
-            x, y = _transform_xy(lon, lat, self.crs_wgs84, dest_crs, self.project)
+            x, y = _transform_xy(lon, lat, crs_latlon, dest_crs, self.project)
             grupos.setdefault(track_key, []).append((orden, x, y))
 
         azimuts = {}
@@ -11203,7 +11338,7 @@ class GNSSeismicController(QWidget):
 
         dest_crs = self._working_crs()
         es_geografica = self.chk_map_geografica.isChecked()
-        src_crs = self.crs_wgs84 if es_geografica else dest_crs
+        src_crs = self._crs_latlon() if es_geografica else dest_crs
 
         rows_out = []
         for row in self.query_rows:

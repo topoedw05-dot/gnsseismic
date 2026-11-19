@@ -2033,6 +2033,35 @@ TR = {
         "es": "Aplicar geoide del proyecto (calcular altura ortométrica)",
         "en": "Apply the project's geoid (compute orthometric height)",
     },
+    "chk_proyectar_sin_datum": {
+        "es": "Proyectar sin transformación de datum (como la colectora / GPSeismic)",
+        "en": "Project without datum transformation (like the data collector / GPSeismic)",
+    },
+    "tip_proyectar_sin_datum": {
+        "es": (
+            "Activada (por defecto): el Este/Norte se calcula aplicando <b>sólo la proyección</b> "
+            "del CRS de trabajo a la lat/lon del punto, sin cambio de datum -- igual que la colectora "
+            "y GPSeismic. En RTK la lat/lon del archivo de campo ya está en el marco de la base, "
+            "así que es lo correcto. "
+            "<br><br>Apagada: la lat/lon se toma como WGS84 (EPSG:4326) y QGIS aplica la "
+            "transformación de datum que elija (con EPSG:5344, un Helmert POSGAR 2007 -> WGS84 de "
+            "0.5 m de precisión, que corre los puntos ~0.2 m Este / ~0.6 m Norte). "
+            "<br><br>Vale para la previsualización, la comparación con PREPLOT, la subida a "
+            "POSTPLOT, las exportaciones, la corrección de época VEMOS/VEL-Ar y la creación de "
+            "PREPLOT. Se guarda con el proyecto."
+        ),
+        "en": (
+            "On (default): Easting/Northing are computed by applying <b>only the projection</b> "
+            "of the working CRS to the point's lat/lon, with no datum change -- just like the data "
+            "collector and GPSeismic. In RTK the field file's lat/lon is already in the base "
+            "station's frame, so this is the correct choice. "
+            "<br><br>Off: lat/lon is taken as WGS84 (EPSG:4326) and QGIS applies whatever datum "
+            "transformation it picks (with EPSG:5344, a 0.5 m-accuracy POSGAR 2007 -> WGS84 "
+            "Helmert, which shifts points ~0.2 m East / ~0.6 m North). "
+            "<br><br>Applies to the preview, the PREPLOT comparison, the upload to POSTPLOT, the "
+            "exports, the VEMOS/VEL-Ar epoch correction and PREPLOT creation. Saved with the project."
+        ),
+    },
     "tip_apply_geoid": {
         "es": (
             "Usa el ráster de geoide cargado en la sección \"Proyecto\" para calcular, por "

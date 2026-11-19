@@ -3060,6 +3060,62 @@ class TestI18n(unittest.TestCase):
         texto = i18n.t("fr", "btn_close")
         self.assertEqual(texto, i18n.TR["btn_close"][i18n.DEFAULT_LANG])
 
+    def test_claves_proyectar_sin_datum(self):
+        for k in ("chk_proyectar_sin_datum", "tip_proyectar_sin_datum"):
+            self.assertIn(k, i18n.TR)
+            self.assertTrue(i18n.TR[k].get("es") and i18n.TR[k].get("en"), k)
+
+
+try:
+    import pyproj
+except ImportError:  # pragma: no cover
+    pyproj = None
+
+
+@unittest.skipIf(pyproj is None, "pyproj no disponible")
+class TestProyectarSinDatum(unittest.TestCase):
+    """v2.89.0: Este/Norte de un punto de campo como la colectora / GPSeismic.
+
+    Las pruebas no tienen QGIS, así que se replica con pyproj la lógica de
+    `GNSSeismicController._crs_latlon` + `_transform_xy`: con la opción
+    activa, el CRS de origen de la lat/lon es el geográfico del propio CRS
+    de trabajo (`toGeographicCrs()`, acá `geodetic_crs`), o sea sólo la
+    proyección; con la opción apagada, EPSG:4326 (y PROJ mete el Helmert
+    "Inverse of POSGAR 2007 to WGS 84 (2)").
+    Punto real (colectora Trimble y GPSeismic): 2507434.199 / 5862009.616."""
+
+    LAT = -37.391433738389786
+    LON = -68.91604832854019
+
+    @staticmethod
+    def _este_norte(lon, lat, epsg_trabajo, proyectar_sin_datum):
+        trabajo = pyproj.CRS.from_epsg(epsg_trabajo)
+        origen = trabajo.geodetic_crs if proyectar_sin_datum else pyproj.CRS.from_epsg(4326)
+        tr = pyproj.Transformer.from_crs(origen, trabajo, always_xy=True)
+        return tr.transform(lon, lat)
+
+    def test_opcion_activa_coincide_con_la_colectora(self):
+        este, norte = self._este_norte(self.LON, self.LAT, 5344, True)
+        self.assertAlmostEqual(este, 2507434.199, delta=0.001)
+        self.assertAlmostEqual(norte, 5862009.616, delta=0.001)
+
+    def test_origen_es_el_geografico_del_crs_de_trabajo(self):
+        self.assertEqual(pyproj.CRS.from_epsg(5344).geodetic_crs.to_epsg(), 5340)
+
+    def test_opcion_apagada_aplica_cambio_de_datum(self):
+        # Comportamiento anterior (desde EPSG:4326): el corrimiento del bug.
+        este, norte = self._este_norte(self.LON, self.LAT, 5344, False)
+        self.assertGreater(math.hypot(este - 2507434.199, norte - 5862009.616), 0.3)
+
+    def test_ida_y_vuelta_sin_datum(self):
+        # PREPLOT: Este/Norte -> lat/lon -> Este/Norte con la misma lógica.
+        trabajo = pyproj.CRS.from_epsg(5344)
+        inv = pyproj.Transformer.from_crs(trabajo, trabajo.geodetic_crs, always_xy=True)
+        lon, lat = inv.transform(2507434.199, 5862009.616)
+        este, norte = self._este_norte(lon, lat, 5344, True)
+        self.assertAlmostEqual(este, 2507434.199, delta=1e-6)
+        self.assertAlmostEqual(norte, 5862009.616, delta=1e-6)
+
 
 # Extracto real y sin modificar de un archivo .qld (RP_QC_19-08-26_final.qld,
 # sísmica Argentina, receptores en Patagonia): el encabezado completo más
