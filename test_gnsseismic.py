@@ -3064,7 +3064,10 @@ class TestI18n(unittest.TestCase):
         for k in ("chk_proyectar_sin_datum", "tip_proyectar_sin_datum", "btn_recalcular_sin_datum",
                   "dlg_recalculo_sin_datum_title", "lbl_recalculo_intro", "lbl_recalculo_nota",
                   "msg_recalculo_ok", "msg_recalculo_nada", "err_recalculo_sin_datum", "err_recalculo_respaldo",
-                  "err_recalculo_sin_pyproj", "btn_recalculo_aplicar", "rec_accion_preplot", "rec_accion_postplot",
+                  "err_recalculo_sin_pyproj", "btn_recalculo_aplicar", "rec_accion_postplot", "rec_accion_offset",
+                  "rec_accion_comparacion", "rec_modo_conservar_en", "rec_modo_conservar_latlon", "rec_modo_no_tocar",
+                  "rec_sin_processor", "rec_fila_postplot_en", "rec_fila_postplot_offset", "rec_fila_comparacion",
+                  "col_rec_no_verif",
                   "col_rec_tabla", "col_rec_medio", "col_rec_maximo"):
             self.assertIn(k, i18n.TR)
             self.assertTrue(i18n.TR[k].get("es") and i18n.TR[k].get("en"), k)
@@ -3126,115 +3129,234 @@ class TestProyectarSinDatum(unittest.TestCase):
         self.assertAlmostEqual(norte, 5862009.616, delta=1e-6)
 
 
+def crear_base_prueba_v288(db_path):
+    """Base de proyecto con datos guardados como los dejaba la v2.88.0 con CRS
+    de trabajo EPSG:5344 (todo lat/lon <-> Este/Norte desde/hacia EPSG:4326, con
+    el Helmert que elige PROJ). Usada por `TestRecalculoDatum` y para probar la
+    herramienta dentro de QGIS. Devuelve (conn, esperado) con los valores
+    correctos (sólo proyección) para verificar."""
+    c = pyproj.CRS.from_epsg(5344)
+    h_fwd = pyproj.Transformer.from_crs(4326, c, always_xy=True)
+    h_inv = pyproj.Transformer.from_crs(c, 4326, always_xy=True)
+    p_fwd = pyproj.Transformer.from_crs(c.geodetic_crs, c, always_xy=True)
+    p_inv = pyproj.Transformer.from_crs(c, c.geodetic_crs, always_xy=True)
+    conn = db_schema.create_project_db(db_path, overwrite=True)
+    db_schema.set_project_setting(conn, "working_crs_authid", "EPSG:5344")
+    gen = "GNSSeismic (QGIS) - preplot generado"
+    # Preplot generado: el Este/Norte de diseño es el dato; la lat/lon, con Helmert.
+    diseno = {"R1001": (2507434.199, 5862009.616), "R1002": (2507459.199, 5862009.616),
+              "R1003": (2507484.199, 5862009.616)}
+    filas_pre = []
+    for nombre, (e, n) in diseno.items():
+        lon, lat = h_inv.transform(e, n)
+        filas_pre.append({"Station_Text": nombre, "Local_Easting": e, "Local_Northing": n, "WGS84_Latitude": lat,
+                          "WGS84_Longitude": lon, "Local_System": "EPSG:5344", "Processor": gen})
+    # Preplot de .qld: la lat/lon es el dato; el Este/Norte, con Helmert.
+    lat_q, lon_q = -37.392, -68.917
+    e_q, n_q = h_fwd.transform(lon_q, lat_q)
+    filas_pre.append({"Station_Text": "Q2001", "Local_Easting": e_q, "Local_Northing": n_q, "WGS84_Latitude": lat_q,
+                      "WGS84_Longitude": lon_q, "Local_System": "EPSG:5344", "Processor": "Juan"})
+    db_schema.insert_rows(conn, "PREPLOT", db_schema.PREPLOT_COLUMNS, filas_pre)
+
+    az = 30.0
+
+    def offsets_v288(lon, lat, lon_d, lat_d):
+        fx, fy = h_fwd.transform(lon, lat)
+        dx, dy = h_fwd.transform(lon_d, lat_d)
+        return fx - dx, fy - dy
+
+    def fila_post(nombre, lon, lat, off_e, off_n):
+        rango = math.hypot(off_e, off_n)
+        a = math.radians(az)
+        return {"Station_Text": nombre, "WGS84_Latitude": lat, "WGS84_Longitude": lon,
+                "Offset_North": off_n, "Offset_East": off_e, "Offset_Range": rango,
+                "Offset_Bearing": math.degrees(math.atan2(off_e, off_n)) % 360, "Offset_Height": 0.05,
+                "Offset_Inline": off_e * math.sin(a) + off_n * math.cos(a),
+                "Offset_Crossline": off_e * math.cos(a) - off_n * math.sin(a), "Inline_Azimuth": az}
+
+    filas_post = []
+    # R1001: subido con la v2.88.0, a (0.10 E, 0.10 N) del diseño.
+    lon1, lat1 = p_inv.transform(diseno["R1001"][0] + 0.10, diseno["R1001"][1] + 0.10)
+    filas_post.append(fila_post("R1001", lon1, lat1, *offsets_v288(lon1, lat1, filas_pre[0]["WGS84_Longitude"],
+                                                                   filas_pre[0]["WGS84_Latitude"])))
+    # R1002: subido ya con la v2.89.0 (sólo proyección): a (-0.2 E, 0.3 N).
+    lon2, lat2 = p_inv.transform(diseno["R1002"][0] - 0.2, diseno["R1002"][1] + 0.3)
+    filas_post.append(fila_post("R1002", lon2, lat2, -0.2, 0.3))
+    # Q2001: subido con la v2.88.0 contra el preplot del .qld, a (0.3, 0.4).
+    xq, yq = p_fwd.transform(lon_q, lat_q)
+    lon3, lat3 = p_inv.transform(xq + 0.3, yq + 0.4)
+    filas_post.append(fila_post("Q2001", lon3, lat3, *offsets_v288(lon3, lat3, lon_q, lat_q)))
+    # R1003 con un Offset editado a mano (no sale de ningún cálculo) y uno sin PREPLOT.
+    lon5, lat5 = p_inv.transform(diseno["R1003"][0] + 0.1, diseno["R1003"][1])
+    filas_post.append(fila_post("R1003", lon5, lat5, 5.0, 5.0))
+    lon4, lat4 = p_inv.transform(2507500.0, 5862100.0)
+    filas_post.append(fila_post("X9", lon4, lat4, 1.0, 1.0))
+    db_schema.insert_rows(conn, "POSTPLOT", db_schema.POSTPLOT_COLUMNS, filas_post)
+
+    # COMPARACION como la llenaba una versión vieja: levantado y diseño con Helmert.
+    lev1 = h_fwd.transform(lon1, lat1)
+    dis1 = diseno["R1001"]
+    lev4 = h_fwd.transform(lon4, lat4)
+    dis4 = (2507499.0, 5862099.0)  # CSV de diseño en coordenadas planas: no se toca
+    filas_cmp = []
+    for nombre, lev, dis in (("R1002B", lev1, dis1), ("X9", lev4, dis4), ("R1001", lev1, dis1)):
+        de, dn = lev[0] - dis[0], lev[1] - dis[1]
+        d2 = math.hypot(de, dn)
+        filas_cmp.append({"Station_Text": nombre, "Origen_Diseno": "PREPLOT", "Este_Diseno": dis[0],
+                          "Norte_Diseno": dis[1], "Cota_Diseno": 100.0, "Este_Levantado": lev[0],
+                          "Norte_Levantado": lev[1], "Cota_Levantada": 100.2, "Delta_Este": de, "Delta_Norte": dn,
+                          "Delta_Cota": 0.2, "Distancia_2D": d2, "Distancia_3D": math.hypot(d2, 0.2),
+                          "Dentro_Tolerancia": 1 if d2 <= 0.5 else 0, "Tolerancia_m": 0.5})
+    db_schema.insert_comparacion_rows(conn, filas_cmp)
+    esperado = {
+        "R1001_off": (0.10, 0.10), "R1002_off": (-0.2, 0.3), "Q2001_off": (0.3, 0.4),
+        "Q2001_en": (xq, yq), "X9_lev": p_fwd.transform(lon4, lat4), "X9_dis": dis4,
+        "R1001_latlon": {k: p_inv.transform(*v) for k, v in diseno.items()}, "diseno": diseno,
+    }
+    return conn, esperado
+
+
 @unittest.skipIf(pyproj is None, "pyproj no disponible")
 class TestRecalculoDatum(unittest.TestCase):
     """v2.89.0: herramienta "Recalcular Este/Norte sin transformación de datum"
-    (`recalculo_datum.py`) sobre una base con datos como los dejaba la v2.88.0."""
-
-    LAT = -37.391433738389786
-    LON = -68.91604832854019
-    E_OK, N_OK = 2507434.199, 5862009.616  # colectora / GPSeismic
+    (`recalculo_datum.py`) sobre una base como la dejaba la v2.88.0
+    (`crear_base_prueba_v288`)."""
 
     def setUp(self):
         import recalculo_datum as rd
         self.rd = rd
         self.tmp = tempfile.mkdtemp()
         self.db_path = os.path.join(self.tmp, "proy.sqlite")
-        self.conn = db_schema.create_project_db(self.db_path, overwrite=True)
-        c5344 = pyproj.CRS.from_epsg(5344)
-        # Como lo hacía la v2.88.0: desde/hacia EPSG:4326 (con el Helmert).
-        self.helmert_fwd = pyproj.Transformer.from_crs(4326, c5344, always_xy=True)
-        self.helmert_inv = pyproj.Transformer.from_crs(c5344, 4326, always_xy=True)
-        self.sin_datum_inv = pyproj.Transformer.from_crs(c5344, c5344.geodetic_crs, always_xy=True)
+        self.conn, self.esp = crear_base_prueba_v288(self.db_path)
 
     def tearDown(self):
         self.conn.close()
         import shutil
         shutil.rmtree(self.tmp, ignore_errors=True)
 
-    def _cargar(self):
-        lon_h, lat_h = self.helmert_inv.transform(self.E_OK, self.N_OK)
-        db_schema.insert_rows(self.conn, "PREPLOT", db_schema.PREPLOT_COLUMNS, [
-            {"Station_Text": "P1", "Local_Easting": self.E_OK, "Local_Northing": self.N_OK,
-             "WGS84_Latitude": lat_h, "WGS84_Longitude": lon_h, "Local_System": "EPSG:5344"},
-            {"Station_Text": "P2", "Local_Easting": 500000.0, "Local_Northing": 6000000.0,
-             "WGS84_Latitude": -36.0, "WGS84_Longitude": -69.0, "Local_System": "EPSG:32719"},  # WGS84: no se toca
-        ])
-        e_h, n_h = self.helmert_fwd.transform(self.LON, self.LAT)
-        db_schema.insert_rows(self.conn, "POSTPLOT", db_schema.POSTPLOT_COLUMNS, [
-            {"Station_Text": "S1", "WGS84_Latitude": self.LAT, "WGS84_Longitude": self.LON},  # subido por el plugin
-            {"Station_Text": "S2", "WGS84_Latitude": self.LAT, "WGS84_Longitude": self.LON,
-             "Local_Easting": e_h, "Local_Northing": n_h, "Local_System": "EPSG:5344"},
-            {"Station_Text": "S3", "WGS84_Latitude": self.LAT, "WGS84_Longitude": self.LON,
-             "Local_Easting": self.E_OK, "Local_Northing": self.N_OK, "Local_System": "EPSG:5344"},  # ya bien
-            {"Station_Text": "S4", "WGS84_Latitude": None, "WGS84_Longitude": None},
-        ])
-
     def _fila(self, tabla, nombre, cols):
         return self.conn.execute(f"SELECT {cols} FROM {tabla} WHERE Station_Text = ?", (nombre,)).fetchone()
 
-    def test_plan_no_escribe_y_resume(self):
-        self._cargar()
-        plan = self.rd.planificar(self.conn, "EPSG:5344")
-        pre, post = plan.resumenes["PREPLOT"], plan.resumenes["POSTPLOT"]
-        self.assertEqual((pre.revisados, pre.cambian, pre.omitidos), (2, 1, 1))
-        self.assertEqual((post.revisados, post.cambian, post.completar, post.sin_cambio, post.omitidos), (4, 1, 1, 1, 1))
-        self.assertAlmostEqual(pre.maximo_m, 0.67, delta=0.03)
-        self.assertAlmostEqual(post.medio_m, 0.67, delta=0.03)
-        self.assertEqual(plan.n_escrituras, 3)
-        # Nada escrito todavía.
-        self.assertIsNone(self._fila("POSTPLOT", "S1", "Local_Easting")[0])
+    def _plan(self, **modos):
+        return self.rd.planificar(self.conn, "EPSG:5344", modos or None)
 
-    def test_aplicar_corrige_preplot_y_postplot(self):
-        self._cargar()
-        plan = self.rd.planificar(self.conn, "EPSG:5344")
-        self.assertEqual(self.rd.aplicar(self.conn, plan), 3)
-        # PREPLOT: Este/Norte de diseño intacto, lat/lon sin datum.
-        e, n, lat, lon = self._fila("PREPLOT", "P1", "Local_Easting, Local_Northing, WGS84_Latitude, WGS84_Longitude")
-        self.assertEqual((e, n), (self.E_OK, self.N_OK))
-        lon_ok, lat_ok = self.sin_datum_inv.transform(self.E_OK, self.N_OK)
-        self.assertAlmostEqual(lat, lat_ok, delta=1e-10)
-        self.assertAlmostEqual(lon, lon_ok, delta=1e-10)
-        # POSTPLOT: completado y recalculado = lo de la colectora (±1 mm).
-        for nombre in ("S1", "S2"):
-            e, n, sistema = self._fila("POSTPLOT", nombre, "Local_Easting, Local_Northing, Local_System")
-            self.assertAlmostEqual(e, self.E_OK, delta=0.001)
-            self.assertAlmostEqual(n, self.N_OK, delta=0.001)
-            self.assertEqual(sistema, "EPSG:5344")
-        # Lat/lon de campo de POSTPLOT no se toca; el PREPLOT sobre WGS84 tampoco.
-        self.assertEqual(self._fila("POSTPLOT", "S2", "WGS84_Latitude")[0], self.LAT)
-        self.assertEqual(self._fila("PREPLOT", "P2", "WGS84_Latitude")[0], -36.0)
-        # Volver a planificar: ya no queda nada por hacer.
-        self.assertEqual(self.rd.planificar(self.conn, "EPSG:5344").n_escrituras, 0)
+    def test_grupos_y_modos_por_defecto(self):
+        plan = self._plan()
+        grupos = {r.processor: r for r in plan.grupos_preplot()}
+        self.assertEqual(set(grupos), {"GNSSeismic (QGIS) - preplot generado", "Juan"})
+        self.assertEqual(grupos["GNSSeismic (QGIS) - preplot generado"].modo, self.rd.CONSERVAR_EN)
+        self.assertEqual(grupos["Juan"].modo, self.rd.NO_TOCAR)
+        self.assertEqual(list(plan.resumenes)[-3:], ["POSTPLOT", "POSTPLOT_OFFSET", "COMPARACION"])
+
+    def test_plan_por_defecto_no_escribe_y_resume(self):
+        plan = self._plan()
+        gen = plan.resumenes["PREPLOT:GNSSeismic (QGIS) - preplot generado"]
+        self.assertEqual((gen.revisados, gen.cambian), (3, 3))
+        self.assertAlmostEqual(gen.maximo_m, 0.665, delta=0.01)
+        self.assertEqual(plan.resumenes["PREPLOT:Juan"].omitidos, 1)
+        post = plan.resumenes["POSTPLOT"]
+        self.assertEqual((post.revisados, post.completar), (5, 5))
+        off = plan.resumenes["POSTPLOT_OFFSET"]
+        # R1001 cambia; R1002 ya está bien; Q2001 omitido (su PREPLOT en "No tocar");
+        # R1003 editado y X9 sin PREPLOT: no verificables.
+        self.assertEqual((off.revisados, off.cambian, off.sin_cambio, off.omitidos, off.no_verificables),
+                         (5, 1, 1, 3, 2))
+        self.assertAlmostEqual(off.medio_m, 0.665, delta=0.01)
+        cmp_ = plan.resumenes["COMPARACION"]
+        # R1001 y X9 cambian; R1002B no tiene POSTPLOT de ese nombre.
+        self.assertEqual((cmp_.revisados, cmp_.cambian, cmp_.no_verificables), (3, 2, 1))
+        self.assertIsNone(self._fila("POSTPLOT", "R1002", "Local_Easting")[0])  # nada escrito
+
+    def test_aplicar_corrige_offsets_y_comparacion(self):
+        plan = self._plan()
+        self.assertEqual(self.rd.aplicar(self.conn, plan), plan.n_escrituras)
+        n, e, rng, rumbo, inl, cross, h = self._fila(
+            "POSTPLOT", "R1001", "Offset_North, Offset_East, Offset_Range, Offset_Bearing, Offset_Inline, "
+                                 "Offset_Crossline, Offset_Height")
+        self.assertAlmostEqual(e, 0.10, delta=0.001)
+        self.assertAlmostEqual(n, 0.10, delta=0.001)
+        self.assertAlmostEqual(rng, math.hypot(0.1, 0.1), delta=0.001)
+        self.assertAlmostEqual(rumbo, 45.0, delta=0.5)
+        a = math.radians(30.0)
+        self.assertAlmostEqual(inl, 0.1 * math.sin(a) + 0.1 * math.cos(a), delta=0.001)
+        self.assertAlmostEqual(cross, 0.1 * math.cos(a) - 0.1 * math.sin(a), delta=0.001)
+        self.assertEqual(h, 0.05)  # la diferencia de altura no depende del datum
+        self.assertEqual(self._fila("POSTPLOT", "R1003", "Offset_North")[0], 5.0)  # editado: no se toca
+        self.assertEqual(self._fila("POSTPLOT", "R1002", "Offset_North")[0], 0.3)
+        # COMPARACION R1001: levantado sin datum, diseño igual, deltas y tolerancia nuevos.
+        el, nl, ed, nd, de, dn, d2, d3, dentro = self.conn.execute(
+            "SELECT Este_Levantado, Norte_Levantado, Este_Diseno, Norte_Diseno, Delta_Este, Delta_Norte, "
+            "Distancia_2D, Distancia_3D, Dentro_Tolerancia FROM COMPARACION WHERE Station_Text='R1001'").fetchone()
+        self.assertEqual((ed, nd), (2507434.199, 5862009.616))
+        self.assertAlmostEqual(de, 0.10, delta=0.001)
+        self.assertAlmostEqual(dn, 0.10, delta=0.001)
+        self.assertAlmostEqual(d2, math.hypot(0.1, 0.1), delta=0.001)
+        self.assertAlmostEqual(d3, math.sqrt(d2 ** 2 + 0.2 ** 2), delta=1e-9)
+        self.assertEqual(dentro, 1)  # antes 0: el corrimiento la sacaba de la tolerancia
+        # COMPARACION X9: diseño de CSV intacto, levantado corregido.
+        el, nl, ed, nd = self.conn.execute(
+            "SELECT Este_Levantado, Norte_Levantado, Este_Diseno, Norte_Diseno FROM COMPARACION "
+            "WHERE Station_Text='X9'").fetchone()
+        self.assertEqual((ed, nd), self.esp["X9_dis"])
+        self.assertAlmostEqual(el, self.esp["X9_lev"][0], delta=0.001)
+        self.assertAlmostEqual(nl, self.esp["X9_lev"][1], delta=0.001)
+        # Segunda pasada: no queda nada.
+        self.assertEqual(self._plan().n_escrituras, 0)
+
+    def test_preplot_qld_conservando_latlon(self):
+        plan = self._plan(Juan=self.rd.CONSERVAR_LATLON)
+        r = plan.resumenes["PREPLOT:Juan"]
+        self.assertEqual(r.cambian, 1)
+        self.assertAlmostEqual(r.maximo_m, 0.665, delta=0.01)
+        # Su Offset ya estaba bien (los dos lados con el mismo Helmert): queda.
+        self.assertEqual(plan.resumenes["POSTPLOT_OFFSET"].sin_cambio, 2)
+        self.rd.aplicar(self.conn, plan)
+        e, n, lat = self._fila("PREPLOT", "Q2001", "Local_Easting, Local_Northing, WGS84_Latitude")
+        self.assertAlmostEqual(e, self.esp["Q2001_en"][0], delta=1e-6)
+        self.assertAlmostEqual(n, self.esp["Q2001_en"][1], delta=1e-6)
+        self.assertEqual(lat, -37.392)  # la lat/lon del .qld no se toca
+        off_n, off_e = self._fila("POSTPLOT", "Q2001", "Offset_North, Offset_East")
+        self.assertAlmostEqual(off_e, 0.3, delta=0.001)
+        self.assertAlmostEqual(off_n, 0.4, delta=0.001)
+
+    def test_preplot_generado_conserva_diseno(self):
+        self.rd.aplicar(self.conn, self._plan())
+        for nombre, (lon_ok, lat_ok) in self.esp["R1001_latlon"].items():
+            e, n, lat, lon = self._fila("PREPLOT", nombre,
+                                        "Local_Easting, Local_Northing, WGS84_Latitude, WGS84_Longitude")
+            self.assertEqual((e, n), self.esp["diseno"][nombre])
+            self.assertAlmostEqual(lat, lat_ok, delta=1e-10)
+            self.assertAlmostEqual(lon, lon_ok, delta=1e-10)
 
     def test_no_pisa_un_registro_cambiado_despues_de_planificar(self):
-        self._cargar()
-        plan = self.rd.planificar(self.conn, "EPSG:5344")
-        self.conn.execute("UPDATE POSTPLOT SET Local_Easting = 1.0 WHERE Station_Text = 'S2'")
+        plan = self._plan()
+        self.conn.execute("UPDATE POSTPLOT SET Offset_North = 9.0 WHERE Station_Text = 'R1001'")
         self.conn.commit()
-        self.assertEqual(self.rd.aplicar(self.conn, plan), 2)
-        self.assertEqual(self._fila("POSTPLOT", "S2", "Local_Easting")[0], 1.0)
+        self.assertEqual(self.rd.aplicar(self.conn, plan), plan.n_escrituras - 1)
+        self.assertEqual(self._fila("POSTPLOT", "R1001", "Offset_North")[0], 9.0)
 
-    def test_sin_completar_si_el_crs_de_trabajo_es_wgs84(self):
-        self._cargar()
+    def test_crs_de_trabajo_sobre_wgs84_no_toca_derivados_ni_completa(self):
         plan = self.rd.planificar(self.conn, "EPSG:32719")
         self.assertEqual(plan.resumenes["POSTPLOT"].completar, 0)
+        self.assertEqual(plan.resumenes["POSTPLOT_OFFSET"].cambian, 0)
+        self.assertEqual(plan.resumenes["COMPARACION"].cambian, 0)
 
     def test_respaldo_conserva_los_datos_anteriores(self):
-        self._cargar()
         ruta = self.rd.respaldar(self.conn, self.db_path)
         self.assertTrue(os.path.isfile(ruta))
         self.assertIn("_respaldo_sin_datum_", os.path.basename(ruta))
-        self.rd.aplicar(self.conn, self.rd.planificar(self.conn, "EPSG:5344"))
+        viejo = self._fila("POSTPLOT", "R1001", "Offset_North")[0]
+        self.rd.aplicar(self.conn, self._plan())
         bk = sqlite3.connect(ruta)
         try:
-            self.assertIsNone(bk.execute("SELECT Local_Easting FROM POSTPLOT WHERE Station_Text='S1'").fetchone()[0])
+            self.assertEqual(bk.execute("SELECT Offset_North FROM POSTPLOT WHERE Station_Text='R1001'").fetchone()[0],
+                             viejo)
         finally:
             bk.close()
 
     def test_proyector_solo_para_datum_distinto_de_wgs84(self):
         self.assertIsNotNone(self.rd.crear_proyector("EPSG:5344"))
-        for s in ("EPSG:32719", "EPSG:4326", "EPSG:5340", "", None, "no-es-un-crs"):
+        for s in ("EPSG:32719", "EPSG:4326", "EPSG:5340", "", None, "no-es-un-crs", "Zone II"):
             self.assertIsNone(self.rd.crear_proyector(s), s)
 
 

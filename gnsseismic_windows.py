@@ -3730,10 +3730,12 @@ class GNSSeismicController(QWidget):
         except Exception as e:
             QMessageBox.critical(self, self.t("err_title"), self.t("err_recalculo_sin_datum", error=e))
             return
-        if plan.n_escrituras == 0:
+        pendientes = any(r.modo == recalculo_datum.NO_TOCAR and r.revisados for r in plan.grupos_preplot())
+        if plan.n_escrituras == 0 and not pendientes:
             QMessageBox.information(self, self.t("dlg_recalculo_sin_datum_title"), self.t("msg_recalculo_nada"))
             return
-        if not self._confirmar_recalculo_sin_datum(plan, crs_id):
+        plan = self._confirmar_recalculo_sin_datum(plan, crs_id)
+        if plan is None or plan.n_escrituras == 0:
             return
         ruta_db = self._ruta_archivo_conexion()
         try:
@@ -3754,37 +3756,62 @@ class GNSSeismicController(QWidget):
             self.t("msg_recalculo_ok", n=n, previstos=plan.n_escrituras, respaldo=respaldo),
         )
 
-    def _confirmar_recalculo_sin_datum(self, plan, crs_id) -> bool:
-        """Previsualización: por tabla, cuántos registros se revisan, cuántos
-        cambian, cuántos se completan, y el corrimiento medio/máximo."""
+    def _etiqueta_resumen_recalculo(self, r):
+        if r.tabla == "PREPLOT":
+            proc = r.processor if r.processor not in (None, "") else self.t("rec_sin_processor")
+            return f"PREPLOT · {proc}"
+        return {
+            recalculo_datum.CLAVE_POSTPLOT: self.t("rec_fila_postplot_en"),
+            recalculo_datum.CLAVE_OFFSETS: self.t("rec_fila_postplot_offset"),
+            recalculo_datum.CLAVE_COMPARACION: self.t("rec_fila_comparacion"),
+        }.get(r.clave, r.clave)
+
+    def _confirmar_recalculo_sin_datum(self, plan, crs_id):
+        """Previsualización: una fila por grupo de PREPLOT (con su selector de
+        qué conservar), POSTPLOT Este/Norte, POSTPLOT Offset y COMPARACION, con
+        cuántos registros se revisan, cambian, se completan, ya están bien, se
+        omiten (y cuántos de ésos no se pudieron verificar) y el corrimiento
+        medio/máximo. Cambiar un selector vuelve a planificar. Devuelve el plan
+        a aplicar, o None si se cancela."""
+        estado = {"plan": plan}
         dlg = QDialog(self)
         dlg.setWindowTitle(self.t("dlg_recalculo_sin_datum_title"))
         v = QVBoxLayout(dlg)
         intro = QLabel(self.t("lbl_recalculo_intro", crs=crs_id if len(crs_id) < 40 else crs_id[:40] + "..."))
         intro.setWordWrap(True)
         v.addWidget(intro)
-        claves = ("col_rec_tabla", "col_rec_accion", "col_rec_revisados", "col_rec_cambian",
-                  "col_rec_completar", "col_rec_sin_cambio", "col_rec_omitidos", "col_rec_medio", "col_rec_maximo")
-        tbl = QTableWidget(0, len(claves))
+        claves = ("col_rec_tabla", "col_rec_accion", "col_rec_revisados", "col_rec_cambian", "col_rec_completar",
+                  "col_rec_sin_cambio", "col_rec_omitidos", "col_rec_no_verif", "col_rec_medio", "col_rec_maximo")
+        orden = list(plan.resumenes)
+        tbl = QTableWidget(len(orden), len(claves))
         tbl.setHorizontalHeaderLabels([self.t(k) for k in claves])
         tbl.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         tbl.verticalHeader().setVisible(False)
-        acciones = {"PREPLOT": "rec_accion_preplot", "POSTPLOT": "rec_accion_postplot"}
-        for tabla in ("PREPLOT", "POSTPLOT"):
-            r = plan.resumenes.get(tabla)
-            if r is None:
-                continue
-            fila = tbl.rowCount()
-            tbl.insertRow(fila)
-            valores = (tabla, self.t(acciones[tabla]), r.revisados, r.cambian, r.completar, r.sin_cambio,
-                       r.omitidos, self._texto_metros(r.medio_m), self._texto_metros(r.maximo_m))
-            for col, val in enumerate(valores):
-                tbl.setItem(fila, col, QTableWidgetItem(str(val)))
-        tbl.resizeColumnsToContents()
-        tbl.setMinimumWidth(min(1000, tbl.horizontalHeader().length() + 30))
-        tbl.setMaximumHeight(110)
+        combos = {}
+        textos_modo = (
+            (recalculo_datum.CONSERVAR_EN, "rec_modo_conservar_en"),
+            (recalculo_datum.CONSERVAR_LATLON, "rec_modo_conservar_latlon"),
+            (recalculo_datum.NO_TOCAR, "rec_modo_no_tocar"),
+        )
+        acciones = {
+            recalculo_datum.CLAVE_POSTPLOT: "rec_accion_postplot",
+            recalculo_datum.CLAVE_OFFSETS: "rec_accion_offset",
+            recalculo_datum.CLAVE_COMPARACION: "rec_accion_comparacion",
+        }
+        for fila, clave in enumerate(orden):
+            r = plan.resumenes[clave]
+            tbl.setItem(fila, 0, QTableWidgetItem(self._etiqueta_resumen_recalculo(r)))
+            if r.tabla == "PREPLOT":
+                cb = QComboBox()
+                for modo, k in textos_modo:
+                    cb.addItem(self.t(k), modo)
+                cb.setCurrentIndex(max(0, cb.findData(r.modo)))
+                tbl.setCellWidget(fila, 1, cb)
+                combos[r.processor] = cb
+            else:
+                tbl.setItem(fila, 1, QTableWidgetItem(self.t(acciones.get(clave, "rec_accion_postplot"))))
         v.addWidget(tbl)
-        nota = QLabel(self.t("lbl_recalculo_nota", n=plan.n_escrituras))
+        nota = QLabel("")
         nota.setWordWrap(True)
         nota.setStyleSheet(ESTILO_ROTULO_TENUE)
         v.addWidget(nota)
@@ -3798,8 +3825,39 @@ class GNSSeismicController(QWidget):
         fila_btn.addWidget(btn_cancelar)
         fila_btn.addWidget(btn_aplicar)
         v.addLayout(fila_btn)
+
+        def refrescar():
+            pl = estado["plan"]
+            for fila, clave in enumerate(orden):
+                r = pl.resumenes.get(clave)
+                if r is None:
+                    continue
+                valores = (r.revisados, r.cambian, r.completar, r.sin_cambio, r.omitidos, r.no_verificables,
+                           self._texto_metros(r.medio_m), self._texto_metros(r.maximo_m))
+                for col, val in enumerate(valores, start=2):
+                    tbl.setItem(fila, col, QTableWidgetItem(str(val)))
+            nota.setText(self.t("lbl_recalculo_nota", n=pl.n_escrituras))
+            btn_aplicar.setEnabled(pl.n_escrituras > 0)
+
+        def replanificar(*_args):
+            modos = {proc: cb.currentData() for proc, cb in combos.items()}
+            try:
+                estado["plan"] = recalculo_datum.planificar(self.conn, crs_id, modos)
+            except Exception as e:
+                QMessageBox.critical(self, self.t("err_title"), self.t("err_recalculo_sin_datum", error=e))
+                return
+            refrescar()
+
+        for cb in combos.values():
+            cb.currentIndexChanged.connect(replanificar)
+        refrescar()
+        tbl.resizeColumnsToContents()
+        tbl.setMinimumWidth(min(1200, tbl.horizontalHeader().length() + 30))
+        tbl.setMinimumHeight(min(320, 40 + 30 * len(orden)))
         resultado = (dlg.exec if hasattr(dlg, "exec") else dlg.exec_)()
-        return resultado == _valor_enum(QDialog, "Accepted", "DialogCode")
+        if resultado != _valor_enum(QDialog, "Accepted", "DialogCode"):
+            return None
+        return estado["plan"]
 
     def _require_project(self) -> bool:
         if self.conn is None:
