@@ -8,10 +8,11 @@ usuario (ADC3D.sqlite): POSTPLOT, PREPLOT y TableDescriptions, para que
 cualquier proyecto creado por el plugin sea compatible con el software
 de origen de esa plantilla (mismos nombres y tipos de columna).
 
-Se añade además una tabla propia del plugin, COMPARACION, para guardar
-los resultados de comparar POSTPLOT contra un CSV de diseño/preplot
-cargado por el usuario (funcionalidad pedida explícitamente: "que la
-información se pueda subir a la base de datos creada inicialmente").
+Hasta la v2.93.0 se creaba además una tabla propia del plugin, COMPARACION,
+con los resultados de la vieja ventana Comparar (quitada en la v2.69.0).
+Desde la v2.94.0 los proyectos nuevos ya no la crean y, al abrir un
+proyecto existente, se borra si está vacía (`quitar_comparacion_vacia`); si
+tiene datos queda en la base, fuera de la interfaz, consultable por SQL.
 """
 
 import os
@@ -126,8 +127,9 @@ CREATE TABLE IF NOT EXISTS [TableDescriptions] (
 );
 """
 
-# Tabla adicional propia del plugin (no existe en la plantilla original)
-# para guardar el resultado de comparar POSTPLOT contra el CSV de diseño.
+# Tabla propia del plugin de versiones anteriores (no existe en la plantilla
+# original): resultado de comparar POSTPLOT contra un diseño. Ya NO se crea
+# (v2.94.0); se conserva la definición para proyectos viejos y pruebas.
 SQL_CREATE_COMPARACION = """
 CREATE TABLE IF NOT EXISTS [COMPARACION] (
     ID INTEGER PRIMARY KEY,
@@ -165,7 +167,6 @@ ALL_TABLES_SQL = [
     SQL_CREATE_POSTPLOT,
     SQL_CREATE_PREPLOT,
     SQL_CREATE_TABLEDESCRIPTIONS,
-    SQL_CREATE_COMPARACION,
     SQL_CREATE_PROJECTSETTINGS,
 ]
 
@@ -209,6 +210,18 @@ def create_project_db(path: str, overwrite: bool = False) -> sqlite3.Connection:
         cur.execute(sql)
     conn.commit()
     return conn
+
+
+def quitar_comparacion_vacia(conn: sqlite3.Connection) -> bool:
+    """v2.94.0: borra la tabla COMPARACION de un proyecto existente SÓLO si no
+    tiene filas (sin commit). Con datos la deja como está. Devuelve True si la
+    borró."""
+    if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='COMPARACION'").fetchone() is None:
+        return False
+    if conn.execute("SELECT 1 FROM [COMPARACION] LIMIT 1").fetchone() is not None:
+        return False
+    conn.execute("DROP TABLE [COMPARACION]")
+    return True
 
 
 def register_table_description(
@@ -442,7 +455,7 @@ def run_query(conn: sqlite3.Connection, sql: str, limit: Optional[int] = None) -
 # excluyen a propósito TableDescriptions y ProjectSettings (metadata del
 # propio proyecto/plugin, no datos topográficos/sísmicos) aunque también
 # tengan ID -- borrar ahí no tiene un caso de uso real desde este panel.
-DELETABLE_TABLES = {"POSTPLOT", "PREPLOT", "COMPARACION"}
+DELETABLE_TABLES = {"POSTPLOT", "PREPLOT"}  # COMPARACION salió en la v2.94.0
 
 _DELETE_JOIN_UNION_RE = re.compile(r"\b(join|union)\b", re.IGNORECASE)
 _DELETE_GROUP_BY_RE = re.compile(r"\bgroup\s+by\b", re.IGNORECASE)
@@ -609,7 +622,7 @@ def delete_matching_rows(conn: sqlite3.Connection, table: str, where_sql: Option
 
 def delete_rows_by_id(conn: sqlite3.Connection, table: str, ids: Iterable[int]) -> int:
     """Borra de `table` las filas cuyo ID (columna PRIMARY KEY de
-    POSTPLOT/PREPLOT/COMPARACION) esté en `ids`. Usado para el borrado
+    POSTPLOT/PREPLOT) esté en `ids`. Usado para el borrado
     puntual de puntos seleccionados en la capa provisional del mapa
     (a diferencia de `delete_matching_rows`, que borra por WHERE)."""
     if table not in DELETABLE_TABLES:
@@ -640,7 +653,7 @@ def table_column_names(conn: sqlite3.Connection, table: str) -> List[str]:
 
 def update_row_by_id(conn: sqlite3.Connection, table: str, row_id: int, changes: Dict[str, Any]) -> None:
     """Actualiza, en `table`, la fila cuyo ID (PRIMARY KEY de
-    POSTPLOT/PREPLOT/COMPARACION) es `row_id`, aplicando `changes` (dict
+    POSTPLOT/PREPLOT) es `row_id`, aplicando `changes` (dict
     columna -> valor nuevo). Usado por la edición en línea del panel de
     consultas de "Base de Datos" (botón "Guardar cambios en la base de
     datos...") -- sólo se llama después de que el usuario confirmó
@@ -668,7 +681,7 @@ def update_row_by_id(conn: sqlite3.Connection, table: str, row_id: int, changes:
 #
 # Pedido explícito del usuario: una sección aparte del editor de SQL
 # libre, para poder buscar (y reemplazar en bloque) por CUALQUIER columna
-# de POSTPLOT/PREPLOT/COMPARACION sin tener que escribir SQL a mano. La
+# de POSTPLOT/PREPLOT sin tener que escribir SQL a mano. La
 # búsqueda en sí reutiliza `run_query` (arma un SELECT con la columna/
 # valor elegidos y lo corre igual que una consulta manual, ver
 # `gnsseismic_windows.buscar_por_columna`); lo nuevo acá es el reemplazo
@@ -740,7 +753,7 @@ def convertir_valor_columna(tipo: str, texto: str):
 # --- Alcance de la actualización en bloque = filas de la consulta (v2.79.1) --
 #
 # "Actualizar sólo las filas de la consulta actual" funciona con CUALQUIER
-# consulta que lea UNA sola tabla (POSTPLOT/PREPLOT/COMPARACION): condiciones
+# consulta que lea UNA sola tabla (POSTPLOT/PREPLOT): condiciones
 # WHERE tan complejas como se quiera (AND/OR/paréntesis/subconsultas de
 # filtro), alias de tabla, DISTINCT, ORDER BY y LIMIT/OFFSET. Sólo se rechaza
 # lo que no corresponde a filas reales de una sola tabla: JOIN (o varias

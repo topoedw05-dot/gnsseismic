@@ -58,14 +58,6 @@ TR = {
     "btn_open_project": {"es": "Abrir proyecto existente...", "en": "Open existing project..."},
     "btn_switch_project": {"es": "Mis proyectos...", "en": "My projects..."},
     "btn_refresh_counts": {"es": "Actualizar conteos", "en": "Refresh counts"},
-    "lbl_counts": {
-        "es": "POSTPLOT: {post}    PREPLOT: {pre}    COMPARACION: {comp}",
-        "en": "POSTPLOT: {post}    PREPLOT: {pre}    COMPARISON: {comp}",
-    },
-    "lbl_counts_empty": {
-        "es": "POSTPLOT: -    PREPLOT: -    COMPARACION: -",
-        "en": "POSTPLOT: -    PREPLOT: -    COMPARISON: -",
-    },
     "lbl_counts_error": {
         "es": "(No se pudieron leer los conteos: {error})",
         "en": "(Could not read the counts: {error})",
@@ -1234,10 +1226,8 @@ TR = {
     "tb_proj_refresh": {"es": "⟳ Actualizar", "en": "⟳ Refresh"},
     "badge_post": {"es": "POSTPLOT {n}", "en": "POSTPLOT {n}"},
     "badge_pre": {"es": "PREPLOT {n}", "en": "PREPLOT {n}"},
-    "badge_comp": {"es": "COMPARACION {n}", "en": "COMPARISON {n}"},
     "tip_badge_post": {"es": "Puntos levantados cargados en POSTPLOT.", "en": "Surveyed points loaded in POSTPLOT."},
     "tip_badge_pre": {"es": "Puntos de diseño cargados en PREPLOT.", "en": "Design points loaded in PREPLOT."},
-    "tip_badge_comp": {"es": "Filas guardadas en la tabla COMPARACION.", "en": "Rows saved in the COMPARACION table."},
     "chk_shared_enable": {"es": "Habilitar proyecto compartido en la nube", "en": "Enable shared project in the cloud"},
     "shared_info_tip": {
         "es": (
@@ -1595,7 +1585,10 @@ TR = {
         "en": "To correct only some points (e.g. those of an RTX file), build a POSTPLOT query in the console that filters them (Download_File, date, Surveyor...) before opening this tool.",
     },
     "chk_rtx_sin_fecha": {"es": "Puntos sin fecha: usar esta época de observación", "en": "Points without a date: use this observation epoch"},
-    "chk_rtx_offsets": {"es": "Correr también los Offset respecto al preplot (North/East/Range/Bearing/Inline/Crossline)", "en": "Also shift the Offsets to the preplot (North/East/Range/Bearing/Inline/Crossline)"},
+    "chk_rtx_offsets": {
+        "es": "Correr también los Offset respecto al preplot (North/East/Range/Bearing/Inline/Crossline)",
+        "en": "Also shift the Offsets to the preplot (North/East/Range/Bearing/Inline/Crossline)",
+    },
     "col_rtx_revisados": {"es": "Revisados", "en": "Checked"},
     "col_rtx_corregir": {"es": "Se corrigen", "en": "Corrected"},
     "col_rtx_ya": {"es": "Ya en POSGAR07", "en": "Already POSGAR07"},
@@ -1626,8 +1619,8 @@ TR = {
         ),
     },
     "lbl_rtx_nota_comparacion": {
-        "es": "{n} filas de COMPARACION son de estos puntos: volvé a generar la comparación después.",
-        "en": "{n} COMPARACION rows belong to these points: regenerate the comparison afterwards.",
+        "es": "{n} filas de la tabla COMPARACION (de una versión anterior del plugin) son de estos puntos y no se actualizan.",
+        "en": "{n} rows of the COMPARACION table (from an earlier plugin version) belong to these points and are not updated.",
     },
     "lbl_rtx_nota_muestra": {"es": "(La lista muestra los primeros {n}.)", "en": "(The list shows the first {n}.)"},
     "err_rtx_posgar07": {
@@ -1639,8 +1632,8 @@ TR = {
         "en": "{n} of {previstos} points were brought to POSGAR 2007 (epoch 2006.632).\n\nBackup of the previous database:\n{respaldo}",
     },
     "msg_rtx_comparacion": {
-        "es": "\n\n{n} filas de COMPARACION son de estos puntos: volvé a generar la comparación.",
-        "en": "\n\n{n} COMPARACION rows belong to these points: regenerate the comparison.",
+        "es": "\n\n{n} filas de la tabla COMPARACION (de una versión anterior del plugin) son de estos puntos y no se actualizaron.",
+        "en": "\n\n{n} rows of the COMPARACION table (from an earlier plugin version) belong to these points and were not updated.",
     },
     "log_epoca_registro_error": {
         "es": "Aviso: no se pudo anotar la corrección de época en EpochCorrections ({error}). Los puntos se subieron igual.",
@@ -2804,10 +2797,6 @@ TR = {
         "es": "POSTPLOT por fecha juliana (Julian_Date_Local)",
         "en": "POSTPLOT by Julian date (Julian_Date_Local)",
     },
-    "preset_comparacion_fuera_tol": {
-        "es": "COMPARACION fuera de tolerancia",
-        "en": "COMPARISON outside tolerance",
-    },
     "btn_run_query": {"es": "Ejecutar", "en": "Run"},
     "btn_save_query": {"es": "Guardar", "en": "Save"},
     "dlg_save_query_title": {"es": "Guardar consulta", "en": "Save query"},
@@ -2965,7 +2954,7 @@ TR = {
     },
     # -- "Buscar / Buscar y reemplazar" (v2.53.0, pedido explícito del
     # usuario: poder buscar y reemplazar por CUALQUIER columna de
-    # POSTPLOT/PREPLOT/COMPARACION sin escribir SQL a mano) --------------
+    # POSTPLOT/PREPLOT sin escribir SQL a mano) --------------
     "grp_sql_query": {"es": "Consulta SQL", "en": "SQL query"},
     "grp_search_replace": {"es": "Buscar / Buscar y reemplazar", "en": "Find / Find and replace"},
     "lbl_search_replace_note": {
@@ -3195,8 +3184,8 @@ TR = {
         "en": "The query groups rows (GROUP BY/HAVING): each result row summarizes several table rows, so it is not possible to know which ones to change. Use an ungrouped query.",
     },
     "warn_sr_scope_tabla": {
-        "es": "La consulta no es sobre POSTPLOT, PREPLOT ni COMPARACION, que son las tablas que se pueden actualizar desde este panel.",
-        "en": "The query is not on POSTPLOT, PREPLOT or COMPARACION, the tables that can be updated from this panel.",
+        "es": "La consulta no es sobre POSTPLOT ni PREPLOT, que son las tablas que se pueden actualizar desde este panel.",
+        "en": "The query is not on POSTPLOT or PREPLOT, the tables that can be updated from this panel.",
     },
     "warn_sr_scope_no_analizable": {
         "es": "No pude entender el FROM de la consulta. Escríbela como: SELECT ... FROM POSTPLOT [alias] WHERE ... (una sola tabla).",
@@ -3227,7 +3216,7 @@ TR = {
     "lbl_query_edit_note": {
         "es": (
             "Cuando la tabla de abajo queda habilitada para editar (mismo caso que el "
-            "borrado: una sola tabla POSTPLOT/PREPLOT/COMPARACION, sin JOIN/GROUP BY, y "
+            "borrado: una sola tabla POSTPLOT/PREPLOT, sin JOIN/GROUP BY, y "
             "con columnas reales de esa tabla), podés hacer doble clic en una celda para "
             "cambiar su valor -- la columna ID nunca se puede editar. Los cambios quedan "
             "resaltados y pendientes hasta que apretás \"Aplicar\", que pide "
@@ -3235,7 +3224,7 @@ TR = {
         ),
         "en": (
             "When the table below becomes editable (same rule as deletion: a single "
-            "POSTPLOT/PREPLOT/COMPARACION table, no JOIN/GROUP BY, and real columns of "
+            "POSTPLOT/PREPLOT table, no JOIN/GROUP BY, and real columns of "
             "that table), you can double-click a cell to change its value -- the ID column "
             "can never be edited. Changes stay highlighted and pending until you click "
             "\"Apply\", which asks for confirmation before writing "
@@ -3297,7 +3286,7 @@ TR = {
             "muestran también como una capa temporal en el mapa (usando el mapeo de "
             "columnas de abajo), siempre de SOLO LECTURA al cargarse -- no hace falta "
             "sacarla a mano, la reemplaza la siguiente consulta/búsqueda sola. Cuando la "
-            "consulta es sobre una sola tabla (POSTPLOT, PREPLOT o COMPARACION), activando "
+            "consulta es sobre una sola tabla (POSTPLOT o PREPLOT), activando "
             "\"Editar capa\" en QGIS (el lápiz, igual que en cualquier otra capa) podés "
             "seleccionar puntos y borrarlos con la tecla Supr/Delete -- recién ahí el "
             "borrado se aplica de inmediato a la base de datos real, con un mensaje de "
@@ -3309,8 +3298,8 @@ TR = {
             "Every time you run a query (or a search), its results are also shown as a "
             "temporary map layer (using the column mapping below), always read-only when "
             "loaded -- no need to remove it by hand, the next query/search replaces it on "
-            "its own. When the query is over a single table (POSTPLOT, PREPLOT or "
-            "COMPARACION), turning on \"Toggle Editing\" in QGIS (the pencil, same as any "
+            "its own. When the query is over a single table (POSTPLOT or "
+            "PREPLOT), turning on \"Toggle Editing\" in QGIS (the pencil, same as any "
             "other layer) lets you select points and delete them with the Delete key -- "
             "only then is the deletion applied immediately to the real database, with a "
             "confirmation message first that makes clear it's permanent. Until you turn on "
@@ -3405,13 +3394,13 @@ TR = {
         "es": (
             "No se puede determinar de forma segura qué tabla y qué filas borrar para "
             "esta consulta.\n\nSólo se puede borrar con un SELECT simple sobre una sola "
-            "tabla -- POSTPLOT, PREPLOT o COMPARACION --, sin JOIN, UNION, GROUP BY ni "
+            "tabla -- POSTPLOT o PREPLOT --, sin JOIN, UNION, GROUP BY ni "
             "\"WITH ...\" (CTE)."
         ),
         "en": (
             "Can't safely determine which table and which rows to delete for this query.\n\n"
-            "Deleting only works for a simple SELECT over a single table -- POSTPLOT, "
-            "PREPLOT or COMPARACION --, with no JOIN, UNION, GROUP BY or \"WITH ...\" (CTE)."
+            "Deleting only works for a simple SELECT over a single table -- POSTPLOT or "
+            "PREPLOT --, with no JOIN, UNION, GROUP BY or \"WITH ...\" (CTE)."
         ),
     },
     "info_delete_nothing_body": {

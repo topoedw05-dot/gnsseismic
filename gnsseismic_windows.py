@@ -11,7 +11,7 @@ abierta con un ícono del toolbar, para poder tener varias abiertas al
 mismo tiempo:
 
   Proyecto        -> crear/abrir la base de datos SQLite del proyecto
-                     (esquema POSTPLOT/PREPLOT/TableDescriptions/COMPARACION),
+                     (esquema POSTPLOT/PREPLOT/TableDescriptions/ProjectSettings),
                      elegir el CRS de trabajo y, opcionalmente, cargar el
                      modelo de geoide del proyecto.
   Preplot         -> generar puntos de diseño sísmico: grilla 3D
@@ -1084,7 +1084,7 @@ _SETTINGS_KEY_LAST_PARENT_DIR = "gnsseismic/last_project_parent_dir"
 # persiste en QSettings -- igual que "Mis proyectos", en el perfil de
 # QGIS del usuario, no en ningún proyecto en particular, porque las
 # consultas de ejemplo se refieren siempre al mismo esquema (POSTPLOT/
-# PREPLOT/COMPARACION) sin importar en qué proyecto se usen:
+# PREPLOT) sin importar en qué proyecto se usen:
 #   - `_SETTINGS_KEY_QUERY_OVERRIDES`: dict {clave_de_preset: sql} con el
 #     SQL que el usuario haya guardado encima de una consulta de ejemplo
 #     de fábrica (ver `_PRESET_SQL`), reemplazando su SQL original sin
@@ -1443,7 +1443,6 @@ class GNSSeismicController(QWidget):
         "postplot_by_track",
         "postplot_by_station_value",
         "postplot_by_julian_date_local",
-        "comparacion_fuera_tol",
         "epoch_corrections",
     ]
     _PRESET_SQL = {
@@ -1454,7 +1453,6 @@ class GNSSeismicController(QWidget):
         "postplot_by_track": "SELECT * FROM POSTPLOT WHERE Track = 1",
         "postplot_by_station_value": "SELECT * FROM POSTPLOT WHERE Station_Value = 100",
         "postplot_by_julian_date_local": "SELECT * FROM POSTPLOT WHERE Julian_Date_Local = 1",
-        "comparacion_fuera_tol": "SELECT * FROM COMPARACION WHERE Dentro_Tolerancia = 0",
         # v2.92.0: coordenadas antes/después de la corrección de época (ver `recalculo_epoca.py`).
         "epoch_corrections": (
             "SELECT Station_Text, Model, ROUND(Epoch_From, 3) AS Epoca_Obs, Epoch_To AS Epoca_Destino,\n"
@@ -1473,7 +1471,6 @@ class GNSSeismicController(QWidget):
         "postplot_by_track": "preset_postplot_by_track",
         "postplot_by_station_value": "preset_postplot_by_station_value",
         "postplot_by_julian_date_local": "preset_postplot_by_julian_date_local",
-        "comparacion_fuera_tol": "preset_comparacion_fuera_tol",
         "epoch_corrections": "preset_epoch_corrections",
     }
 
@@ -1683,7 +1680,7 @@ class GNSSeismicController(QWidget):
         self._query_pending_edits = {}  # {fila_en_query_rows: {columna: valor_nuevo}}, cambios de edición aún no guardados en la base (ver guardar_cambios_consulta)
         self._provisional_query_layer = None  # capa de memoria temporal con self.query_rows (ver _actualizar_capa_provisional_query)
         self._query_layer_row_ids = {}  # {fid_de_la_capa: ID_real_en_la_tabla}, sólo cuando la consulta actual es borrable
-        self._last_counts = None  # (n_post, n_pre, n_comp) para poder re-renderizar al cambiar idioma
+        self._last_counts = None  # (n_post, n_pre) para poder re-renderizar al cambiar idioma
         self._last_preplot_summary = None  # (n, modo_key) para poder re-renderizar al cambiar idioma
 
         self._import_preview = []  # list[dict], puntos parseados del .dc aún no subidos (ver previsualizar_dc())
@@ -1999,8 +1996,8 @@ class GNSSeismicController(QWidget):
         # -- Barra superior (rediseño v2.64.0): gestión del proyecto en una
         # fila compacta. Izquierda: botones de texto corto con glifo
         # (Nuevo / Abrir / Mis proyectos / Actualizar). Derecha: "badges" de
-        # colores con el balance del proyecto (POSTPLOT / PREPLOT /
-        # COMPARACION) y el botón de ayuda "?". Debajo, en texto chico, la
+        # colores con el balance del proyecto (POSTPLOT / PREPLOT; COMPARACION
+        # salió en la v2.94.0) y el botón de ayuda "?". Debajo, en texto chico, la
         # ruta de la base SQLite resumida (completa en el tooltip).
         fila_barra = QHBoxLayout()
         fila_barra.setSpacing(4)
@@ -2019,11 +2016,9 @@ class GNSSeismicController(QWidget):
         fila_barra.addStretch(1)
         self.badge_postplot = QLabel()
         self.badge_preplot = QLabel()
-        self.badge_comparacion = QLabel()
         for badge, color, tip in (
             (self.badge_postplot, "#2e7d32", "tip_badge_post"),
             (self.badge_preplot, "#1565c0", "tip_badge_pre"),
-            (self.badge_comparacion, "#ef6c00", "tip_badge_comp"),
         ):
             badge.setStyleSheet(_estilo_badge(color))
             self._reg(badge, tip, kind="tooltip")
@@ -2876,17 +2871,16 @@ class GNSSeismicController(QWidget):
         return (az, "preplot") if az is not None else (None, None)
 
     def _render_counts_label(self):
-        """Actualiza los tres "badges" de la barra superior de la pestaña
-        Proyecto (POSTPLOT / PREPLOT / COMPARACION)."""
+        """Actualiza los dos "badges" de la barra superior de la pestaña
+        Proyecto (POSTPLOT / PREPLOT)."""
         if not hasattr(self, "badge_postplot"):
             return
         if self._last_counts is None:
-            n_post = n_pre = n_comp = "-"
+            n_post = n_pre = "-"
         else:
-            n_post, n_pre, n_comp = self._last_counts
+            n_post, n_pre = self._last_counts
         self.badge_postplot.setText(self.t("badge_post", n=n_post))
         self.badge_preplot.setText(self.t("badge_pre", n=n_pre))
-        self.badge_comparacion.setText(self.t("badge_comp", n=n_comp))
         self.lbl_conteos.setVisible(False)
 
     def _render_preplot_label(self):
@@ -3061,8 +3055,9 @@ class GNSSeismicController(QWidget):
         try:
             # No se sobrescribe: sólo se asegura de que existan todas las
             # tablas esperadas (por si la base es de una versión anterior
-            # del plugin, o la plantilla original sin la tabla COMPARACION
-            # o ProjectSettings).
+            # del plugin, o la plantilla original sin ProjectSettings). La
+            # tabla COMPARACION ya no se crea (v2.94.0): ver
+            # `_quitar_comparacion_vacia`.
             # Si hay una sesión compartida abierta del MISMO proyecto, se
             # cierra primero (publica y libera el bloqueo) para que la
             # nueva apertura no se vea a sí misma como "otro editor".
@@ -3508,6 +3503,7 @@ class GNSSeismicController(QWidget):
         self._cargar_factor_escala_guardado()
         self._cargar_config_survey_guardada()
         self._completar_planas_epoca()
+        self._quitar_comparacion_vacia()
         self.actualizar_conteos()
 
     def _detectar_raiz_proyecto(self, db_path: str) -> str:
@@ -3680,8 +3676,7 @@ class GNSSeismicController(QWidget):
         try:
             n_post = db_schema.table_row_count(self.conn, "POSTPLOT")
             n_pre = db_schema.table_row_count(self.conn, "PREPLOT")
-            n_comp = db_schema.table_row_count(self.conn, "COMPARACION")
-            self._last_counts = (n_post, n_pre, n_comp)
+            self._last_counts = (n_post, n_pre)
             self._render_counts_label()
         except Exception as e:
             self._last_counts = None
@@ -3873,6 +3868,20 @@ class GNSSeismicController(QWidget):
             return recalculo_epoca.proyectores_pyproj(sin_datum=self._proyectar_sin_datum())
         except ImportError:
             return None
+
+    @_escritura(silencioso=True)
+    def _quitar_comparacion_vacia(self):
+        """v2.94.0: la tabla COMPARACION ya no es parte del proyecto; en un
+        proyecto existente se borra si está vacía (con datos queda en la
+        base, fuera de la interfaz). Silencioso."""
+        if self.conn is None:
+            return
+        try:
+            if db_schema.quitar_comparacion_vacia(self.conn):
+                self.conn.commit()
+        except Exception:
+            with contextlib.suppress(Exception):
+                self.conn.rollback()
 
     @_escritura(silencioso=True)
     def _completar_planas_epoca(self):
@@ -10374,7 +10383,7 @@ class GNSSeismicController(QWidget):
 
         # ---- Tarjeta derecha: Edición rápida (Buscar y reemplazar) ----
         # Pedido explícito del usuario: buscar (o reemplazar en bloque) por
-        # CUALQUIER columna de POSTPLOT/PREPLOT/COMPARACION sin escribir SQL.
+        # CUALQUIER columna de POSTPLOT/PREPLOT sin escribir SQL.
         # "Buscar" arma un SELECT equivalente y lo corre con el mismo
         # mecanismo de la pestaña (`ejecutar_consulta`), así el resultado
         # queda en la misma tabla, con edición en línea, borrado, mapeo y
@@ -10385,7 +10394,7 @@ class GNSSeismicController(QWidget):
         grp_buscar, v_buscar = self._tarjeta_card("bd_card_buscar")
 
         self.cb_sr_tabla = QComboBox()
-        for tabla in ("POSTPLOT", "PREPLOT", "COMPARACION"):
+        for tabla in ("POSTPLOT", "PREPLOT"):
             self.cb_sr_tabla.addItem(tabla, tabla)
         self.cb_sr_tabla.currentIndexChanged.connect(self._poblar_columnas_buscar_reemplazar)
         self.cb_sr_columna = QComboBox()
@@ -10586,7 +10595,7 @@ class GNSSeismicController(QWidget):
             combo.blockSignals(False)
 
     def _tabla_de_consulta_actual(self):
-        """Tabla (POSTPLOT/PREPLOT/COMPARACION) sobre la que trabaja el
+        """Tabla (POSTPLOT/PREPLOT) sobre la que trabaja el
         asistente: la de la consulta de la consola si es un SELECT simple
         de una tabla del proyecto; si no, POSTPLOT."""
         partes = db_schema.split_simple_select(self.txt_sql.toPlainText())
@@ -11344,8 +11353,8 @@ class GNSSeismicController(QWidget):
     # -- "Buscar / Buscar y reemplazar" (v2.53.0) -----------------------------
     #
     # Sección aparte del editor de SQL libre de arriba, para poder buscar
-    # (y reemplazar en bloque) por CUALQUIER columna de POSTPLOT/PREPLOT/
-    # COMPARACION sin tener que escribir SQL a mano -- pedido explícito
+    # (y reemplazar en bloque) por CUALQUIER columna de POSTPLOT/PREPLOT
+    # sin tener que escribir SQL a mano -- pedido explícito
     # del usuario. Ver `_build_tab_bd` para los widgets y
     # `db_schema.count_replace_matches`/`replace_in_column` para la lógica
     # de reemplazo masivo.

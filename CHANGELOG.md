@@ -2,6 +2,17 @@
 
 Historial completo y detallado, de la versión más nueva a la más antigua. El `changelog` de `metadata.txt` (el que muestra QGIS y plugins.qgis.org) es un resumen de una línea por versión.
 
+## v2.94.0
+
+A pedido del usuario: "quitar la tabla de comparación de la base de datos y del módulo de creación del proyecto". Ninguna función del plugin escribía en COMPARACION desde que se quitó la ventana Comparar (v2.69.0).
+
+- **Proyectos nuevos**: ya no crean la tabla `COMPARACION` (`db_schema.ALL_TABLES_SQL` = POSTPLOT, PREPLOT, TableDescriptions y ProjectSettings).
+- **Proyectos existentes** (decisión del usuario: "borrar si está vacía"): al abrir el proyecto, `db_schema.quitar_comparacion_vacia` borra `COMPARACION` sólo si no tiene filas. Si tiene datos queda en la base, fuera de la interfaz, y se puede seguir consultando por SQL (de sólo lectura). Silencioso; no se hace en un proyecto compartido abierto en solo lectura.
+- **Interfaz**: el Proyecto muestra sólo los conteos POSTPLOT y PREPLOT (sin el badge naranja COMPARACION); "Buscar y reemplazar" sólo ofrece POSTPLOT y PREPLOT; se quita la consulta de ejemplo "COMPARACION fuera de tolerancia"; `DELETABLE_TABLES` = POSTPLOT y PREPLOT (no se puede editar, borrar ni actualizar en bloque COMPARACION desde el panel). Textos de ayuda actualizados.
+- Las herramientas de corrección siguen tratando una `COMPARACION` vieja si existe ("Recalcular Este/Norte sin transformación de datum" la corrige; "Llevar puntos RTX a POSGAR 2007" avisa cuántas filas de esos puntos no se actualizan).
+- Se quitan las claves i18n `badge_comp`, `tip_badge_comp`, `preset_comparacion_fuera_tol`, `lbl_counts` y `lbl_counts_empty`. `SQL_CREATE_COMPARACION` e `insert_comparacion_rows` quedan sólo para proyectos viejos y pruebas.
+- Pruebas: el esquema nuevo no tiene COMPARACION; `test_quitar_comparacion_vacia`; las bases de prueba de proyectos viejos la crean explícitamente. 322 pruebas. Probado en QGIS 3.34 offscreen: proyecto con COMPARACION vacía → se borra al abrir; con datos → queda; badges, combos y consultas de ejemplo sin COMPARACION.
+
 ## v2.93.0
 
 A pedido del usuario: "vamos a quitar el módulo de tracks de vibro, no es práctico".

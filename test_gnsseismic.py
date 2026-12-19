@@ -1104,8 +1104,9 @@ class TestDBSchema(unittest.TestCase):
         conn = db_schema.create_project_db(self.path, overwrite=True)
         cur = conn.execute("SELECT name FROM sqlite_master WHERE type='table'")
         tablas = {r[0] for r in cur.fetchall()}
-        for esperado in ("POSTPLOT", "PREPLOT", "TableDescriptions", "COMPARACION"):
+        for esperado in ("POSTPLOT", "PREPLOT", "TableDescriptions", "ProjectSettings"):
             self.assertIn(esperado, tablas)
+        self.assertNotIn("COMPARACION", tablas)  # v2.94.0: ya no se crea
 
     def test_insert_and_count(self):
         conn = db_schema.create_project_db(self.path, overwrite=True)
@@ -1141,16 +1142,30 @@ class TestDBSchema(unittest.TestCase):
         conn = db_schema.create_project_db(self.path, overwrite=True)
         db_schema.insert_rows(conn, "POSTPLOT", db_schema.POSTPLOT_COLUMNS, [{"Station_Text": "A1"}])
         conn.close()
-        # Simula una BD "vieja" sin la tabla COMPARACION.
+        # Simula una BD "vieja" sin la tabla ProjectSettings.
         conn2 = sqlite3.connect(self.path)
-        conn2.execute("DROP TABLE COMPARACION")
+        conn2.execute("DROP TABLE ProjectSettings")
         conn2.commit()
         conn2.close()
 
         conn3 = db_schema.create_project_db(self.path, overwrite=False)
         self.assertEqual(db_schema.table_row_count(conn3, "POSTPLOT"), 1)  # los datos siguen ahí
         cur = conn3.execute("SELECT name FROM sqlite_master WHERE type='table'")
-        self.assertIn("COMPARACION", {r[0] for r in cur.fetchall()})
+        self.assertIn("ProjectSettings", {r[0] for r in cur.fetchall()})
+
+    def test_quitar_comparacion_vacia(self):
+        """v2.94.0: en un proyecto existente COMPARACION se borra sólo si está vacía."""
+        conn = db_schema.create_project_db(self.path, overwrite=True)
+        self.assertFalse(db_schema.quitar_comparacion_vacia(conn))  # no existe
+        conn.execute(db_schema.SQL_CREATE_COMPARACION)
+        self.assertTrue(db_schema.quitar_comparacion_vacia(conn))
+        tablas = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        self.assertNotIn("COMPARACION", tablas)
+        conn.execute(db_schema.SQL_CREATE_COMPARACION)
+        db_schema.insert_comparacion_rows(conn, [{"Station_Text": "R1", "Dentro_Tolerancia": 1}])
+        self.assertFalse(db_schema.quitar_comparacion_vacia(conn))  # con datos se queda
+        self.assertEqual(db_schema.table_row_count(conn, "COMPARACION"), 1)
+        self.assertNotIn("COMPARACION", db_schema.DELETABLE_TABLES)
 
     def test_project_settings_roundtrip(self):
         conn = db_schema.create_project_db(self.path, overwrite=True)
@@ -3139,6 +3154,7 @@ def crear_base_prueba_v288(db_path):
     p_fwd = pyproj.Transformer.from_crs(c.geodetic_crs, c, always_xy=True)
     p_inv = pyproj.Transformer.from_crs(c, c.geodetic_crs, always_xy=True)
     conn = db_schema.create_project_db(db_path, overwrite=True)
+    conn.execute(db_schema.SQL_CREATE_COMPARACION)  # proyecto de antes de la v2.94.0
     db_schema.set_project_setting(conn, "working_crs_authid", "EPSG:5344")
     gen = "GNSSeismic (QGIS) - preplot generado"
     # Preplot generado: el Este/Norte de diseño es el dato; la lat/lon, con Helmert.
@@ -3413,6 +3429,7 @@ class TestRecalculoEpoca(unittest.TestCase):
                                 "2024-03-01T12:00:00.5Z", None, None, None, "rtx.dc"))
         self.conn.execute(ins, ("1003", self.LAT, self.LON + 0.01, 0.0, None, None, None, None, None, None, None, None, "otro.dc"))
         self.conn.execute(ins, ("1004", 10.0, -74.0, 0.0, None, None, None, 2025150, None, None, None, None, "otro.dc"))
+        self.conn.execute(db_schema.SQL_CREATE_COMPARACION)  # proyecto viejo
         self.conn.execute("INSERT INTO COMPARACION (Station_Text) VALUES ('1001')")
         self.conn.commit()
 

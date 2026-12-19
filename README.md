@@ -43,12 +43,13 @@ varias abiertas a la vez).
 
 Crea un proyecto nuevo como una carpeta (con subcarpetas
 `database/maps/preplot/posplot`) con una base de datos SQLite propia
-(tablas `POSTPLOT`, `PREPLOT`, `TableDescriptions`, `COMPARACION` y
-`ProjectSettings`), o abre uno ya existente -- con una ventana **"Mis
+(tablas `POSTPLOT`, `PREPLOT`, `TableDescriptions` y `ProjectSettings`;
+desde la v2.94.0 ya no se crea `COMPARACION`, y en un proyecto existente
+se borra al abrirlo si está vacía), o abre uno ya existente -- con una ventana **"Mis
 proyectos"** para cambiar con un clic entre todos los proyectos ya
 usados, sin importar en qué carpeta o unidad esté cada uno. El recuadro
 "Base de datos del proyecto" (ruta, botones Nuevo/Abrir/Mis proyectos/
-Actualizar conteos, y los conteos POSTPLOT/PREPLOT/COMPARACION) queda
+Actualizar conteos, y los conteos POSTPLOT/PREPLOT) queda
 siempre visible; debajo, un botón despliega/oculta la configuración más
 detallada del proyecto:
 
@@ -268,7 +269,7 @@ compatibilidad con el software de origen.
 - `inova_parser.py` — lector del `.xls` de Inova (algoritmo de la macro
   `ExtraerCOG_GPSeismic`); usa la copia de xlrd de `_xlrd/` (licencia BSD).
 - `db_schema.py` — esquema SQLite (POSTPLOT/PREPLOT/TableDescriptions/
-  COMPARACION/ProjectSettings), funciones de inserción/consulta, el
+  ProjectSettings), funciones de inserción/consulta, el
   editor de consultas de sólo lectura y el guardado de ajustes del
   proyecto; sin dependencias de QGIS.
 - `geoid_utils.py` — fórmula de altura ortométrica (`H = h - N`); sin
