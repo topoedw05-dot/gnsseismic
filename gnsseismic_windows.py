@@ -1887,8 +1887,6 @@ class GNSSeismicController(QWidget):
         self._render_counts_label()
         self._render_preplot_label()
         self._actualizar_chk_geoid_importar()
-        if getattr(self, "_vibro_panel", None) is not None:
-            self._vibro_panel.retranslate()
 
     def _retranslate_window_titles(self):
         for win, title_key in self._windows.values():
@@ -1903,7 +1901,6 @@ class GNSSeismicController(QWidget):
             ("preplot", self._build_tab_preplot, "tab2_title"),
             ("importar", self._build_tab_importar, "tab3_title"),
             ("bd", self._build_tab_bd, "tab5_title"),
-            ("vibros", self._build_tab_vibros, "vibro_track_title"),
         ]
         parent_window = self.iface.mainWindow() if self.iface is not None else None
         for key, builder, title_key in secciones:
@@ -1912,13 +1909,6 @@ class GNSSeismicController(QWidget):
             win.setWindowTitle(self.t(title_key))
             self._ajustar_tamano_ventana(win, content)
             self._windows[key] = (win, title_key)
-
-    def _build_tab_vibros(self):
-        """Ventana "Track de vibros" (v2.81.0): ver `vibro_track_ui.py`."""
-        from .vibro_track_ui import VibroTrackPanel
-
-        self._vibro_panel = VibroTrackPanel(self)
-        return self._vibro_panel.build()
 
     _ANCHO_MAX_RECUADRO = 520  # px: tope del ancho que se le exige a cada recuadro de una fila de 2
 
@@ -1981,14 +1971,12 @@ class GNSSeismicController(QWidget):
 
     def show_window(self, key):
         """Abre (o trae al frente, si ya estaba abierta) la ventana de la
-        sección `key` ("proyecto"/"preplot"/"importar"/"bd"/"vibros").
+        sección `key` ("proyecto"/"preplot"/"importar"/"bd").
         Llamado desde el ícono correspondiente del toolbar."""
         entry = self._windows.get(key)
         if entry is None:
             return
         win, _title_key = entry
-        if key == "vibros" and getattr(self, "_vibro_panel", None) is not None:
-            self._vibro_panel.refrescar_capas()  # capas agregadas al proyecto desde la última vez
         win.show()
         win.raise_()
         win.activateWindow()

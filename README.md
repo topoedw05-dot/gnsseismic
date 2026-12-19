@@ -34,8 +34,8 @@ español e inglés en el momento, sin reiniciar el plugin.
 
 ## Qué hace
 
-El toolbar **GNSSeismic** tiene cinco íconos, uno por sección (Proyecto,
-Preplot Sísmico, Importar datos de campo, Base de Datos y Track de vibros);
+El toolbar **GNSSeismic** tiene cuatro íconos, uno por sección (Proyecto,
+Preplot Sísmico, Importar datos de campo y Base de Datos);
 cada sección se abre en una ventana independiente y no modal (podés tener
 varias abiertas a la vez).
 
@@ -179,54 +179,6 @@ sola transacción):
   La consulta de ejemplo "Corrección de época: antes / después (Este/Norte)"
   los muestra con sus deltas.
 
-### Track de vibros (simulación vibroseis)
-
-Quinto ícono del toolbar: abre una ventana propia con el mismo estilo de
-las demás secciones (tarjetas "Datos de entrada", "Ficha del vibro",
-"Offsets para vibrar" y "Barreras de tránsito", opciones avanzadas
-plegadas, botón verde "Generar track de vibros" con barra de progreso y
-Cancelar, y un resumen con indicadores OK / Movidos / SKIP / km de track).
-La ficha del vibro y las distancias se recuerdan entre sesiones, y las
-capas de salida se agregan al proyecto en un grupo propio, ya
-simbolizadas. El mismo cálculo está en la Caja de herramientas de
-Processing, grupo **GNSSeismic > Sísmica**, para modelos y lotes. Simula un vibro (por defecto
-de ~30 t; largo, ancho, cabeceo, rolido, pendiente bajo la placa y radio
-de giro editables) sobre un **DEM en CRS proyectado** y, a partir del
-**preplot de fuentes 2D o 3D** (por ejemplo una consulta de PREPLOT cargada
-como capa, con "Sólo entidades seleccionadas"):
-
-- **reubica los VPs** que caen en terreno no apto o dentro de un offset,
-  corriéndolos lo mínimo posible inline (2D/3D) o crossline (3D); si no
-  hay posición válida dentro de esos máximos, con **infill** (por defecto)
-  se vibran en la posición válida más cercana de su línea, pegada al borde
-  de la zona prohibida y separada de los demás VPs (Estado INFILL); sin
-  infill, o si no hay lugar, quedan SKIP (con margen de seguridad
-  configurable en grados y en metros respecto de las pendientes); en 3D,
-  con **optimizar recorrido**, los VPs corridos que van seguidos se pasan
-  todos al mismo lado, sobre la ruta paralela donde se vibran más (sin
-  zigzag); las zonas aisladas por el DEM con pocos VPs (mesetas, bolsones)
-  se consideran sin acceso y sus VPs van a infill donde el vibro llega;
-  un VP se puede correr hacia la línea vecina, pero nunca a menos de 10 m
-  de un VP de otra línea (si no, infill); el DEM se puede suavizar para
-  borrar el monte de un modelo de superficie; como último recurso, los VPs que
-  igual quedan sin acceso se ubican sobre el track de su línea; y con un
-  **bloque del proyecto** (polígono) ningún VP se vibra fuera del límite;
-- **genera el track** entre VPs consecutivos de cada línea: recta si se
-  puede; si no, un rodeo calculado con A* con cabeceo y rolido según el
-  rumbo del vibro, y marca los tramos con giros más cerrados que el radio
-  del vibro (GIRO_CERRADO) o sin paso posible (SIN_PASO).
-
-Opcionalmente calcula el **fold** (acordeón Fold): con una capa de
-receptoras y un patch rectangular de N líneas activas x M canales genera
-los rásters de fold del preplot original, del plan final y la diferencia,
-con el fold nominal y el % de bins bajo el nominal.
-
-Hay dos tipos de capas: **offsets para vibrar** (ductos, pozos, casas: no
-se vibra cerca, pero se cruzan) y **barreras de tránsito** (lagunas,
-alambrados, cultivos: no se pasa ni se vibra), con distancia general o
-por entidad (campo `DIST_SEG`/`BUFFER`). Salidas: VPs reubicados, tracks
-y, opcionalmente, un ráster de transitabilidad.
-
 ## Formatos de archivo de campo soportados
 
 | Marca | Formato | Parser propio |
@@ -270,8 +222,8 @@ modelo), es muy probable que el parser necesite un ajuste menor.
    "Mostrar también los complementos experimentales"`.
 5. En `Complementos > Administrar e instalar complementos > Instalados`,
    marca **"GNSSeismic"**.
-6. Aparecerá un nuevo toolbar **"GNSSeismic"** con cinco íconos (las cuatro
-   secciones y Track de vibros) y una entrada **GNSSeismic** en el menú **Complementos** con
+6. Aparecerá un nuevo toolbar **"GNSSeismic"** con cuatro íconos (uno por
+   sección) y una entrada **GNSSeismic** en el menú **Complementos** con
    esas mismas cuatro acciones, por si prefieres el menú o tienes el
    toolbar oculto.
 
@@ -297,16 +249,6 @@ compatibilidad con el software de origen.
   lógica de las cuatro secciones) y `_SectionWindow` (la ventana no modal
   que envuelve cada sección); integración con capas/CRS/ráster de QGIS.
   Enums escopados de Qt6 + fallback PyQt5.
-- `vibro_track.py` — motor del track de vibros: transitabilidad
-  anisotrópica, reubicación de VPs, A* y radio de giro (sólo numpy; scipy
-  opcional; sin dependencias de QGIS).
-- `fold.py` — fold con patch rectangular (líneas activas x canales),
-  bins alineados a las receptoras; fold original contra final (sólo numpy).
-- `vibro_track_ui.py` — ventana "Track de vibros" (arma los parámetros,
-  ejecuta el algoritmo con progreso/Cancelar y carga las salidas).
-- `vibro_track_algorithm.py` — algoritmo de Processing "Track de vibros" y
-  proveedor de Processing de GNSSeismic (lectura del DEM con GDAL,
-  exclusiones, salidas y estilos).
 - `vemos_data/` — los cuatro TXT originales de VEMOS (SIRGAS/DGFI-TUM) y un `LEEME.txt`.
 - `vemos.py` — modelos de velocidades VEMOS: lectura de las grillas, interpolación y cambio de época (sin dependencias de QGIS).
 - `i18n.py` — diccionario de traducciones ES/EN y la función `t()` que las

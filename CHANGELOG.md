@@ -2,6 +2,15 @@
 
 Historial completo y detallado, de la versión más nueva a la más antigua. El `changelog` de `metadata.txt` (el que muestra QGIS y plugins.qgis.org) es un resumen de una línea por versión.
 
+## v2.93.0
+
+A pedido del usuario: "vamos a quitar el módulo de tracks de vibro, no es práctico".
+
+- Se quita **Track de vibros** completo: el quinto ícono del toolbar y su entrada en el menú Complementos, la ventana (`vibro_track_ui.py`), el motor (`vibro_track.py`), el algoritmo y proveedor de Processing "GNSSeismic > Sísmica" (`vibro_track_algorithm.py`) y el cálculo de fold (`fold.py`). Se borran los cuatro archivos del plugin.
+- `gnsseismic.py`: sin `action_vibro` ni registro del proveedor de Processing. `gnsseismic_windows.py`: sin la sección "vibros" (`_build_tab_vibros`, retraducción y refresco de capas). `i18n.py`: se quitan `vibro_track_title`, `vibro_track_tip` y las claves `vt_*`. README sin la sección ni los módulos.
+- Pruebas: se quitan las de Track de vibros y fold (`TestVibroTrack*`, `TestFold`); quedan 321. El resto del plugin no cambia.
+- El código queda en el historial del repositorio: tag **v2.92.0** (y v2.80.0-v2.88.0 en el CHANGELOG) por si se quiere recuperar.
+
 ## v2.92.0
 
 A pedido del usuario (viendo la consulta de `EpochCorrections` con sólo lat/lon): "quiero que se vean las coordenadas planas".
