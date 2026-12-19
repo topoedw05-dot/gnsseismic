@@ -531,16 +531,17 @@ def planificar(conn: sqlite3.Connection, crs_trabajo, modos_preplot: Optional[Di
     return plan
 
 
-def respaldar(conn: sqlite3.Connection, db_path: str, ahora: Optional[datetime] = None) -> str:
+def respaldar(conn: sqlite3.Connection, db_path: str, ahora: Optional[datetime] = None,
+              motivo: str = "sin_datum") -> str:
     """Copia de seguridad completa de la base abierta (API de backup de SQLite,
     consistente aunque la conexión esté abierta), junto al archivo original:
-    `<nombre>_respaldo_sin_datum_AAAAMMDD_HHMMSS<ext>`. Devuelve la ruta."""
+    `<nombre>_respaldo_<motivo>_AAAAMMDD_HHMMSS<ext>`. Devuelve la ruta."""
     ahora = ahora or datetime.now()
     base, ext = os.path.splitext(db_path)
-    destino = f"{base}_respaldo_sin_datum_{ahora:%Y%m%d_%H%M%S}{ext or '.sqlite'}"
+    destino = f"{base}_respaldo_{motivo}_{ahora:%Y%m%d_%H%M%S}{ext or '.sqlite'}"
     n = 1
     while os.path.exists(destino):
-        destino = f"{base}_respaldo_sin_datum_{ahora:%Y%m%d_%H%M%S}_{n}{ext or '.sqlite'}"
+        destino = f"{base}_respaldo_{motivo}_{ahora:%Y%m%d_%H%M%S}_{n}{ext or '.sqlite'}"
         n += 1
     dst = sqlite3.connect(destino)
     try:
