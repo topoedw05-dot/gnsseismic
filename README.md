@@ -168,17 +168,18 @@ sola transacción):
 - **Recalcular Este/Norte sin transformación de datum...** (v2.89.0), para
   proyectos importados antes de la opción "Proyectar sin transformación de
   datum".
-- **Llevar puntos RTX (época actual) a POSGAR 2007...** (v2.90.0): pasa la
-  lat/lon de POSTPLOT de su época de observación (fecha juliana o
-  Survey_Time) a POSGAR 2007, época 2006.632, con VEL-Ar v2.0 del IGN (por
-  defecto) o con un modelo VEMOS (2022/2017/2015/2009, con avisos en la zona
-  de Maule/Illapel), y corre Este/Norte y los Offset lo mismo. Trabaja sobre las filas de la
+- **Cambio de época de coordenadas (RTX / PPP)...** (v2.90.0; destino libre
+  desde la v2.96.0): lleva la lat/lon de POSTPLOT de su época de observación
+  (fecha juliana o Survey_Time) a la época del marco del proyecto --
+  POSGAR 2007 (Argentina, 2006.632), MAGNA-SIRGAS (Colombia, 2018.0) u
+  otra -- con VEL-Ar v2.0 del IGN o un modelo VEMOS (2022/2017/2015/2009), y
+  corre Este/Norte y los Offset lo mismo. Trabaja sobre las filas de la
   consulta de POSTPLOT que esté en la consola (p. ej. filtrada por
   `Download_File`) o todo POSTPLOT. Lo corregido, y lo importado con
-  "Corrección de época", queda anotado en la tabla `EpochCorrections` para
-  no corregirlo dos veces, con la lat/lon y el Este/Norte antes y después.
-  La consulta de ejemplo "Corrección de época: antes / después (Este/Norte)"
-  los muestra con sus deltas.
+  "Corrección de época", queda anotado en la tabla `EpochCorrections` (de
+  sólo lectura, visible en Buscar y reemplazar) con la lat/lon y el
+  Este/Norte antes y después; la consulta de ejemplo "Corrección de época:
+  antes / después (Este/Norte)" los muestra con sus deltas.
 
 ## Formatos de archivo de campo soportados
 

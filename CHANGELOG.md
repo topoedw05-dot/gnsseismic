@@ -2,6 +2,17 @@
 
 Historial completo y detallado, de la versión más nueva a la más antigua. El `changelog` de `metadata.txt` (el que muestra QGIS y plugins.qgis.org) es un resumen de una línea por versión.
 
+## v2.96.0
+
+A pedido del usuario: "ponerle un nombre más genérico, porque no siempre se lleva a POSGAR07; si trabaja en otro país como Colombia, allá es época 2018.0".
+
+- La herramienta de Base de Datos → "⋯" pasa a llamarse **"Cambio de época de coordenadas (RTX / PPP)..."** (diálogo "Cambio de época de coordenadas").
+- Nuevo selector **Época destino**: **POSGAR 2007 · Argentina · época 2006.632**, **MAGNA-SIRGAS · Colombia · época 2018.0** u **Otra época...** (con su casilla para escribirla). Al elegir POSGAR 2007 se pone el modelo VEL-Ar; al elegir MAGNA-SIRGAS, VEMOS2022 (después se puede cambiar).
+- **Valor por defecto**: la última época destino usada en ese proyecto (se guarda en `ProjectSettings.epoca_destino_cambio` al aplicar); si no hay, MAGNA-SIRGAS 2018.0 cuando el CRS de trabajo es MAGNA-SIRGAS y POSGAR 2007 en los demás casos.
+- Textos generales: "Ya en la época destino" (antes "Ya en POSGAR07"), nota y mensaje final con el destino elegido, aviso de VEMOS sin referirse sólo a POSGAR 2007. La copia de seguridad pasa a llamarse `<nombre>_respaldo_cambio_epoca_AAAAMMDD_HHMMSS.sqlite`. En la consulta de ejemplo "Corrección de época: antes / después", las columnas `Este_POSGAR07`/`Norte_POSGAR07` pasan a `Este_Epoca_Destino`/`Norte_Epoca_Destino`.
+- Un punto anotado en `EpochCorrections` con otra época destino parte de esa época (p. ej. uno llevado a 2018.0 y después a 2020.0 parte de 2018.0, no de la fecha de medición).
+- `recalculo_epoca`: `YA_EN_DESTINO` (con `YA_POSGAR07` como alias), `Plan.epoca_destino`. Pruebas: `test_destino_magna_sirgas_2018` (VEMOS2022 a 2018.0 en Colombia, anotación, "ya en la época destino" y cambio posterior desde 2018.0). 323 pruebas. Probado en QGIS 3.34 offscreen: con CRS MAGNA-SIRGAS (EPSG:9377) abre en MAGNA-SIRGAS + VEMOS2022; al elegir POSGAR 2007 pasa a VEL-Ar; aplicar, mensaje y respaldo correctos.
+
 ## v2.95.0
 
 A pedido del usuario: "debería aparecer la tabla EpochCorrections en la base de datos; sólo veo POSTPLOT y PREPLOT".

@@ -3586,6 +3586,26 @@ class TestRecalculoEpoca(unittest.TestCase):
                 self.assertAlmostEqual(v, esperado[est][k], places=4, msg=(est, k))
         self.assertEqual(self.rep.completar_planas(self.conn, "EPSG:5344"), 0)
 
+    def test_destino_magna_sirgas_2018(self):
+        """v2.96.0: época destino libre, p. ej. MAGNA-SIRGAS (Colombia, 2018.0) con VEMOS2022."""
+        grid = vemos.leer_vemos(os.path.join(os.path.dirname(os.path.abspath(__file__)), "vemos_data", "VEMOS2022.TXT"))
+        _t, ids_sql, _m = db_schema.update_scope_from_query("SELECT * FROM POSTPLOT WHERE Station_Text = '1004'")
+        plan = self.rep.planificar(self.conn, grid, ids_sql=ids_sql, crs_trabajo="EPSG:9377", clave_modelo="VEMOS2022",
+                                   epoca_destino=vemos.EPOCA_MAGNA_SIRGAS)
+        self.assertEqual((plan.resumen.corregir, plan.epoca_destino), (1, 2018.0))
+        c = plan.cambios[0]
+        esperado = vemos.cambiar_epoca(grid, 10.0, -74.0, 0.0, self.rep.epoca_de_registro(2025150, None, None), 2018.0)
+        self.assertAlmostEqual(c.nuevos["WGS84_Latitude"], esperado.lat, places=10)
+        self.assertEqual(c.log["Epoch_To"], 2018.0)
+        self.rep.aplicar(self.conn, plan)
+        otra = self.rep.planificar(self.conn, grid, ids_sql=ids_sql, crs_trabajo="EPSG:9377", clave_modelo="VEMOS2022",
+                                   epoca_destino=2018.0)
+        self.assertEqual(otra.resumen.omitidos_por(self.rep.YA_EN_DESTINO), 1)
+        # Llevarlo después a otra época parte de 2018.0 (lo anotado), no de la fecha.
+        p3 = self.rep.planificar(self.conn, grid, ids_sql=ids_sql, crs_trabajo="EPSG:9377", clave_modelo="VEMOS2022",
+                                 epoca_destino=2020.0)
+        self.assertEqual((p3.cambios[0].epoca_obs, p3.cambios[0].origen_epoca), (2018.0, self.rep.ORIGEN_REGISTRO))
+
     def test_respaldo_con_motivo(self):
         import recalculo_datum as rd
         tmp = tempfile.mkdtemp()
@@ -3609,8 +3629,12 @@ class TestRecalculoEpoca(unittest.TestCase):
             self.assertIn(k, i18n.TR, k)
             self.assertTrue(i18n.TR[k].get("es") and i18n.TR[k].get("en"), k)
         for lang in ("es", "en"):
-            self.assertIn("17", i18n.t(lang, "msg_rtx_posgar07_ok", n=17, previstos=18, respaldo="x"))
-            self.assertIn("4", i18n.t(lang, "lbl_rtx_nota", n=4, off=2))
+            self.assertIn("17", i18n.t(lang, "msg_rtx_posgar07_ok", n=17, previstos=18, respaldo="x", destino="MAGNA"))
+            self.assertIn("MAGNA", i18n.t(lang, "lbl_rtx_nota", n=4, off=2, destino="MAGNA"))
+            self.assertIn("2020.500", i18n.t(lang, "rtx_destino_epoca", epoca="2020.500"))
+        for k in ("lbl_rtx_destino", "rtx_destino_posgar07", "rtx_destino_magna", "rtx_destino_otra", "preset_epoch_corrections_all",
+                  "warn_sr_solo_lectura"):
+            self.assertIn(k, i18n.TR, k)
 
 
 class TestQldReader(unittest.TestCase):

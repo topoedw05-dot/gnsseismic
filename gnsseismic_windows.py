@@ -1458,7 +1458,7 @@ class GNSSeismicController(QWidget):
         "epoch_corrections": (
             "SELECT Station_Text, Model, ROUND(Epoch_From, 3) AS Epoca_Obs, Epoch_To AS Epoca_Destino,\n"
             "       ROUND(Easting_Before, 3) AS Este_Epoca_Obs, ROUND(Northing_Before, 3) AS Norte_Epoca_Obs,\n"
-            "       ROUND(Easting_After, 3) AS Este_POSGAR07, ROUND(Northing_After, 3) AS Norte_POSGAR07,\n"
+            "       ROUND(Easting_After, 3) AS Este_Epoca_Destino, ROUND(Northing_After, 3) AS Norte_Epoca_Destino,\n"
             "       ROUND(Easting_After - Easting_Before, 3) AS Delta_Este, ROUND(Northing_After - Northing_Before, 3) AS Delta_Norte,\n"
             "       ROUND(Shift_m, 3) AS Desplazamiento_m, Grid_System, Lat_Before, Lon_Before, Lat_After, Lon_After, Applied_At, Source\n"
             "FROM EpochCorrections ORDER BY Log_ID"
@@ -3919,8 +3919,10 @@ class GNSSeismicController(QWidget):
         plan = resultado
         if plan.n_escrituras == 0:
             return
+        with contextlib.suppress(Exception):
+            db_schema.set_project_setting(self.conn, self.CLAVE_AJUSTE_EPOCA_DESTINO, f"{plan.epoca_destino:.3f}")
         try:
-            respaldo = recalculo_datum.respaldar(self.conn, self._ruta_archivo_conexion(), motivo="posgar07")
+            respaldo = recalculo_datum.respaldar(self.conn, self._ruta_archivo_conexion(), motivo="cambio_epoca")
         except Exception as e:
             QMessageBox.critical(self, self.t("err_title"), self.t("err_recalculo_respaldo", error=e))
             return
@@ -3933,14 +3935,42 @@ class GNSSeismicController(QWidget):
         extra = self.t("msg_rtx_comparacion", n=plan.resumen.comparacion) if plan.resumen.comparacion else ""
         QMessageBox.information(
             self, self.t("dlg_rtx_posgar07_title"),
-            self.t("msg_rtx_posgar07_ok", n=n, previstos=plan.n_escrituras, respaldo=respaldo) + extra,
+            self.t("msg_rtx_posgar07_ok", n=n, previstos=plan.n_escrituras, respaldo=respaldo,
+                   destino=self._texto_epoca_destino(plan.epoca_destino)) + extra,
         )
 
+    # v2.96.0: la época destino ya no es sólo POSGAR 2007.
+    CLAVE_AJUSTE_EPOCA_DESTINO = "epoca_destino_cambio"
+    _DESTINOS_EPOCA = (
+        ("posgar07", "rtx_destino_posgar07", velar_ar.EPOCA_POSGAR07, CLAVE_VELAR),
+        ("magna", "rtx_destino_magna", vemos.EPOCA_MAGNA_SIRGAS, "VEMOS2022"),
+        ("otra", "rtx_destino_otra", None, None),
+    )
+
+    def _texto_epoca_destino(self, epoca):
+        for _k, clave_txt, ep, _m in self._DESTINOS_EPOCA:
+            if ep is not None and abs(epoca - ep) < 5e-4:
+                return self.t(clave_txt)
+        return self.t("rtx_destino_epoca", epoca=f"{epoca:.3f}")
+
+    def _epoca_destino_por_defecto(self):
+        """Época destino guardada con el proyecto (la última usada); si no hay,
+        según el CRS de trabajo: MAGNA-SIRGAS -> 2018.0, si no POSGAR 2007."""
+        with contextlib.suppress(Exception):
+            guardada = db_schema.get_project_setting(self.conn, self.CLAVE_AJUSTE_EPOCA_DESTINO)
+            if guardada:
+                return float(guardada)
+        with contextlib.suppress(Exception):
+            crs = self._working_crs()
+            if "MAGNA" in (crs.description() or "").upper():
+                return vemos.EPOCA_MAGNA_SIRGAS
+        return velar_ar.EPOCA_POSGAR07
+
     def _confirmar_rtx_posgar07(self, crs_id, ids_consulta):
-        """Previsualización del paso a POSGAR 2007: modelo (VEL-Ar o VEMOS),
-        alcance, época para los puntos sin fecha, Offset sí/no, resumen y los
-        primeros puntos que cambian. Devuelve el plan a aplicar o None si se
-        cancela."""
+        """Previsualización del cambio de época: época destino (POSGAR 2007,
+        MAGNA-SIRGAS u otra), modelo (VEL-Ar o VEMOS), alcance, época para los
+        puntos sin fecha, Offset sí/no, resumen y los primeros puntos que
+        cambian. Devuelve el plan a aplicar o None si se cancela."""
         estado = {"plan": None, "clave": CLAVE_VELAR}
         dlg = QDialog(self)
         dlg.setWindowTitle(self.t("dlg_rtx_posgar07_title"))
@@ -3948,6 +3978,25 @@ class GNSSeismicController(QWidget):
         intro = QLabel(self.t("lbl_rtx_intro", crs=crs_id if len(crs_id) < 40 else crs_id[:40] + "..."))
         intro.setWordWrap(True)
         v.addWidget(intro)
+
+        # v2.96.0: época destino (antes fija en POSGAR 2007).
+        fila_dest = QHBoxLayout()
+        fila_dest.addWidget(QLabel(self.t("lbl_rtx_destino")))
+        cb_destino = QComboBox()
+        for k, clave_txt, _ep, _m in self._DESTINOS_EPOCA:
+            cb_destino.addItem(self.t(clave_txt), k)
+        fila_dest.addWidget(cb_destino, 1)
+        spn_destino = QDoubleSpinBox()
+        spn_destino.setDecimals(3)
+        spn_destino.setRange(1990.0, 2100.0)
+        spn_destino.setSingleStep(0.1)
+        fila_dest.addWidget(spn_destino)
+        v.addLayout(fila_dest)
+        ep_def = self._epoca_destino_por_defecto()
+        k_def = next((k for k, _c, ep, _m in self._DESTINOS_EPOCA if ep is not None and abs(ep - ep_def) < 5e-4), "otra")
+        cb_destino.setCurrentIndex(max(0, cb_destino.findData(k_def)))
+        spn_destino.setValue(ep_def)
+        spn_destino.setEnabled(k_def == "otra")
 
         # v2.91.0: además de VEL-Ar, los modelos VEMOS (los mismos de Importar).
         fila_mod = QHBoxLayout()
@@ -3959,6 +4008,9 @@ class GNSSeismicController(QWidget):
             cb_modelo.addItem(f"{k} · {m['marco']} · {m['t_ini']:.1f}-{m['t_fin']:.1f}", k)
         fila_mod.addWidget(cb_modelo, 1)
         v.addLayout(fila_mod)
+        modelo_def = next((m for k, _c, _ep, m in self._DESTINOS_EPOCA if k == k_def), None)
+        if modelo_def:
+            cb_modelo.setCurrentIndex(max(0, cb_modelo.findData(modelo_def)))
         aviso_modelo = QLabel(self.t("lbl_rtx_aviso_vemos"))
         aviso_modelo.setWordWrap(True)
         aviso_modelo.setStyleSheet(ESTILO_ROTULO_TENUE)
@@ -4031,6 +4083,22 @@ class GNSSeismicController(QWidget):
             recalculo_epoca.ORIGEN_MANUAL: self.t("rtx_origen_manual"),
         }
 
+        def destino_elegido(*_args):
+            """Al elegir POSGAR 2007 o MAGNA-SIRGAS se pone su época y el
+            modelo que corresponde (VEL-Ar / VEMOS2022); "Otra" deja editar."""
+            k = cb_destino.currentData()
+            fila = next(d for d in self._DESTINOS_EPOCA if d[0] == k)
+            spn_destino.setEnabled(k == "otra")
+            if fila[2] is not None:
+                spn_destino.blockSignals(True)
+                spn_destino.setValue(fila[2])
+                spn_destino.blockSignals(False)
+            if fila[3]:
+                cb_modelo.blockSignals(True)
+                cb_modelo.setCurrentIndex(max(0, cb_modelo.findData(fila[3])))
+                cb_modelo.blockSignals(False)
+            planificar()
+
         def planificar(*_args):
             spn_ep.setEnabled(chk_sin_fecha.isChecked())
             ids = ids_consulta if cb_alcance.currentData() == "consulta" else None
@@ -4049,7 +4117,7 @@ class GNSSeismicController(QWidget):
                     self.conn, modelo, ids_sql=ids, crs_trabajo=crs_id,
                     epoca_sin_fecha=spn_ep.value() if chk_sin_fecha.isChecked() else None,
                     corregir_offsets=chk_offsets.isChecked(), clave_modelo=clave,
-                    proyectores=self._proyectores_epoca(),
+                    proyectores=self._proyectores_epoca(), epoca_destino=spn_destino.value(),
                 )
             except Exception as e:
                 QMessageBox.critical(dlg, self.t("err_title"), self.t("err_rtx_posgar07", error=e))
@@ -4059,7 +4127,7 @@ class GNSSeismicController(QWidget):
             estado["plan"] = pl
             r = pl.resumen
             epocas = "-" if r.epoca_min is None else f"{r.epoca_min:.3f} - {r.epoca_max:.3f}"
-            valores = (r.revisados, r.corregir, r.omitidos_por(recalculo_epoca.YA_POSGAR07),
+            valores = (r.revisados, r.corregir, r.omitidos_por(recalculo_epoca.YA_EN_DESTINO),
                        r.omitidos_por(recalculo_epoca.SIN_FECHA), r.omitidos_por(recalculo_epoca.FUERA_COBERTURA),
                        r.omitidos_por(recalculo_epoca.SIN_CRS), epocas,
                        self._texto_metros(r.medio_m), self._texto_metros(r.maximo_m))
@@ -4073,7 +4141,8 @@ class GNSSeismicController(QWidget):
                           self._texto_metros(c.desplazamiento_m))
                 for col, txt in enumerate(textos):
                     tbl_det.setItem(fila, col, QTableWidgetItem(txt))
-            texto = self.t("lbl_rtx_nota", n=pl.n_escrituras, off=r.offsets)
+            texto = self.t("lbl_rtx_nota", n=pl.n_escrituras, off=r.offsets,
+                           destino=self._texto_epoca_destino(pl.epoca_destino))
             if r.aviso_zona_sismica:
                 texto = self.t("lbl_rtx_aviso_zona", n=r.aviso_zona_sismica, modelo=clave) + " " + texto
             if r.aviso_vigencia:
@@ -4089,6 +4158,8 @@ class GNSSeismicController(QWidget):
             nota.setText(texto)
             btn_aplicar.setEnabled(pl.n_escrituras > 0)
 
+        cb_destino.currentIndexChanged.connect(destino_elegido)
+        spn_destino.editingFinished.connect(planificar)
         cb_modelo.currentIndexChanged.connect(planificar)
         cb_alcance.currentIndexChanged.connect(planificar)
         chk_sin_fecha.toggled.connect(planificar)
@@ -10291,7 +10362,7 @@ class GNSSeismicController(QWidget):
         self._reg(accion_sin_datum, "tip_btn_recalcular_sin_datum", kind="tooltip")
         accion_sin_datum.triggered.connect(self.recalcular_sin_datum_bd)
         menu_consultas.addAction(accion_sin_datum)
-        # v2.90.0: puntos RTX (época actual) -> POSGAR 2007 (ver `recalculo_epoca.py`).
+        # v2.90.0: cambio de época de puntos (RTX/PPP) -> POSGAR 2007, MAGNA-SIRGAS u otra (`recalculo_epoca.py`).
         accion_rtx = self._reg(QAction(menu_consultas), "btn_rtx_posgar07")
         self._reg(accion_rtx, "tip_btn_rtx_posgar07", kind="tooltip")
         accion_rtx.triggered.connect(self.rtx_a_posgar07_bd)

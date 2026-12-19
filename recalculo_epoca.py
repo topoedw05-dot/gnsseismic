@@ -1,5 +1,9 @@
 # -*- coding: utf-8 -*-
-"""Llevar puntos de POSTPLOT de la época de observación a POSGAR 2007 (v2.90.0).
+"""Cambio de época de puntos de POSTPLOT (v2.90.0; destino libre desde la v2.96.0).
+
+Lleva la coordenada de la época de observación a una época destino: POSGAR
+2007 (Argentina, 2006.632), MAGNA-SIRGAS (Colombia, 2018.0) u otra. Lo que
+sigue describe el caso original, POSGAR 2007 con VEL-Ar.
 
 Caso de uso: puntos levantados con Trimble RTX (u otro servicio PPP / red en
 tiempo real) que quedaron en la base con la coordenada de la ÉPOCA ACTUAL
@@ -102,7 +106,8 @@ COLUMNAS_PLANAS = (("Easting_Before", "DOUBLE"), ("Northing_Before", "DOUBLE"), 
                    ("Northing_After", "DOUBLE"), ("Grid_System", "TEXT"))
 
 # Motivos por los que un registro no se corrige (claves de `Resumen.omitidos`).
-YA_POSGAR07 = "ya_posgar07"
+YA_EN_DESTINO = "ya_en_destino"   # ya está en la época destino
+YA_POSGAR07 = YA_EN_DESTINO        # nombre anterior (v2.90-2.95)
 SIN_FECHA = "sin_fecha"
 FUERA_COBERTURA = "fuera_cobertura"
 SIN_COORDENADA = "sin_coordenada"
@@ -156,6 +161,7 @@ class Plan:
     cambios: List[Cambio] = field(default_factory=list)
     resumen: Resumen = field(default_factory=Resumen)
     clave_modelo: str = CLAVE_VELAR
+    epoca_destino: float = EPOCA_DESTINO
 
     @property
     def modelo(self) -> str:
@@ -300,7 +306,7 @@ def planificar(conn: sqlite3.Connection, modelo, ids_sql: Optional[str] = None,
     `proyectores`: fábrica como la de `proyectores_pyproj` (None = pyproj; si
     pyproj no está, los Este/Norte no se pueden correr y esos registros se
     omiten)."""
-    plan = Plan(clave_modelo=clave_modelo)
+    plan = Plan(clave_modelo=clave_modelo, epoca_destino=epoca_destino)
     res = plan.resumen
     es_velar = clave_modelo == CLAVE_VELAR
     if not _tabla_existe(conn, "POSTPLOT"):
@@ -351,7 +357,7 @@ def planificar(conn: sqlite3.Connection, modelo, ids_sql: Optional[str] = None,
             omitir(SIN_FECHA)
             continue
         if abs(t_obs - epoca_destino) < TOL_EPOCA:
-            omitir(YA_POSGAR07)
+            omitir(YA_EN_DESTINO)
             continue
         # 2) cambio de época con VEL-Ar o VEMOS
         if es_velar:

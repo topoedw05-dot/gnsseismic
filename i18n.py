@@ -1521,46 +1521,56 @@ TR = {
     },
     # -- Base de Datos: puntos RTX (época actual) -> POSGAR 2007 (v2.90.0)
     "btn_rtx_posgar07": {
-        "es": "Llevar puntos RTX (época actual) a POSGAR 2007...",
-        "en": "Bring RTX points (current epoch) to POSGAR 2007...",
+        "es": "Cambio de época de coordenadas (RTX / PPP)...",
+        "en": "Change coordinate epoch (RTX / PPP)...",
     },
     "tip_btn_rtx_posgar07": {
         "es": (
-            "Pasa la lat/lon de POSTPLOT de su época de observación (RTX: ITRF2020 en la fecha de medición) a POSGAR 2007, época 2006.632, con el modelo VEL-Ar "
-            "v2.0 del IGN (incluye Maule e Illapel) o con VEMOS, y corre Este/Norte y los Offset lo mismo. Trabaja sobre las filas de la consulta actual o todo POSTPLOT. "
-            "Primero muestra una previsualización; escribe recién al confirmar, con copia de seguridad de la base."
+            "Lleva la lat/lon de POSTPLOT de su época de observación (RTX/PPP: ITRF en la fecha de medición) a la época del marco del proyecto: POSGAR "
+            "2007 (Argentina, 2006.632), MAGNA-SIRGAS (Colombia, 2018.0) u otra, con VEL-Ar v2.0 del IGN (Argentina, incluye Maule e Illapel) o con "
+            "VEMOS, y corre Este/Norte y los Offset lo mismo. Trabaja sobre las filas de la consulta actual o todo POSTPLOT. Primero muestra una "
+            "previsualización; escribe recién al confirmar, con copia de seguridad de la base."
         ),
         "en": (
-            "Moves the POSTPLOT lat/lon from its observation epoch (RTX: ITRF2020 at survey date) to POSGAR 2007, epoch 2006.632, with IGN's VEL-Ar v2.0 model "
-            "(includes Maule and Illapel) or VEMOS, and shifts Easting/Northing and Offsets by the same amount. Works on the rows of the current query or the whole "
-            "POSTPLOT. Shows a preview first; writes only after you confirm, with a backup of the database."
+            "Moves the POSTPLOT lat/lon from its observation epoch (RTX/PPP: ITRF at survey date) to the epoch of the project's reference frame: POSGAR "
+            "2007 (Argentina, 2006.632), MAGNA-SIRGAS (Colombia, 2018.0) or another, with IGN's VEL-Ar v2.0 (Argentina, includes Maule and Illapel) or "
+            "VEMOS, and shifts Easting/Northing and Offsets by the same amount. Works on the rows of the current query or the whole POSTPLOT. Shows a "
+            "preview first; writes only after you confirm, with a backup of the database."
         ),
     },
-    "dlg_rtx_posgar07_title": {"es": "Llevar puntos RTX a POSGAR 2007 (época 2006.632)", "en": "Bring RTX points to POSGAR 2007 (epoch 2006.632)"},
+    "dlg_rtx_posgar07_title": {
+        "es": "Cambio de época de coordenadas",
+        "en": "Change coordinate epoch",
+    },
     "lbl_rtx_intro": {
         "es": (
-            "Cada punto se lleva de su época de observación a 2006.632 con el modelo elegido (VEL-Ar v2.0 del IGN, recomendado en Argentina, o VEMOS) "
-            "y queda en POSGAR 2007. La época sale de Julian_Date_Local "
-            "o Survey_Time (GMT/local). Este/Norte se corre lo mismo que se movió el punto, en el CRS del registro (Local_System) o en el de trabajo ({crs}). La "
-            "altura no cambia. Todavía no se escribió nada."
+            "Cada punto se lleva de su época de observación a la época destino con el modelo elegido (en Argentina VEL-Ar v2.0 del IGN; en el resto de "
+            "Sudamérica, VEMOS). La época de observación sale de Julian_Date_Local o Survey_Time (GMT/local). Este/Norte se corre lo mismo que se movió "
+            "el punto, en el CRS del registro (Local_System) o en el de trabajo ({crs}). La altura no cambia. Todavía no se escribió nada."
         ),
         "en": (
-            "Each point is moved from its observation epoch to 2006.632 with the chosen model (IGN's VEL-Ar v2.0, recommended in Argentina, or VEMOS) and ends up in POSGAR 2007. The epoch comes from "
-            "Julian_Date_Local or Survey_Time (GMT/local). Easting/Northing is shifted by the same amount the point moved, in the record's CRS (Local_System) or "
-            "the working CRS ({crs}). Height does not change. Nothing has been written yet."
+            "Each point is moved from its observation epoch to the target epoch with the chosen model (in Argentina IGN's VEL-Ar v2.0; elsewhere in "
+            "South America, VEMOS). The observation epoch comes from Julian_Date_Local or Survey_Time (GMT/local). Easting/Northing is shifted by the "
+            "same amount the point moved, in the record's CRS (Local_System) or the working CRS ({crs}). Height does not change. Nothing has been "
+            "written yet."
         ),
     },
+    "lbl_rtx_destino": {"es": "Época destino:", "en": "Target epoch:"},
+    "rtx_destino_posgar07": {"es": "POSGAR 2007 · Argentina · época 2006.632", "en": "POSGAR 2007 · Argentina · epoch 2006.632"},
+    "rtx_destino_magna": {"es": "MAGNA-SIRGAS · Colombia · época 2018.0", "en": "MAGNA-SIRGAS · Colombia · epoch 2018.0"},
+    "rtx_destino_otra": {"es": "Otra época...", "en": "Other epoch..."},
+    "rtx_destino_epoca": {"es": "la época {epoca}", "en": "epoch {epoca}"},
     "lbl_rtx_alcance": {"es": "Puntos:", "en": "Points:"},
     "lbl_rtx_aviso_vemos": {
         "es": (
-            "VEMOS es un modelo de velocidad lineal: no incluye los saltos de los sismos de Maule (2010) e Illapel (2015). "
-            "En el centro-oeste argentino (Mendoza, Neuquén, San Juan...) corresponde VEL-Ar. El resultado queda en el "
-            "marco del modelo (ITRF) en 2006.632, muy cercano a POSGAR 2007."
+            "VEMOS es un modelo de velocidad lineal: no incluye saltos por sismos (p. ej. Maule 2010 e Illapel 2015; en el centro-oeste argentino "
+            "corresponde VEL-Ar). El resultado queda en el marco del modelo (ITRF) en la época destino, muy cercano al marco oficial del país "
+            "(MAGNA-SIRGAS, POSGAR 2007...)."
         ),
         "en": (
-            "VEMOS is a linear velocity model: it does not include the Maule (2010) and Illapel (2015) earthquake jumps. "
-            "In central-western Argentina (Mendoza, Neuquén, San Juan...) VEL-Ar is the right one. The result is in the "
-            "model's frame (ITRF) at 2006.632, very close to POSGAR 2007."
+            "VEMOS is a linear velocity model: it does not include earthquake jumps (e.g. Maule 2010 and Illapel 2015; in central-western Argentina "
+            "VEL-Ar is the right one). The result is in the model's frame (ITRF) at the target epoch, very close to the country's official frame "
+            "(MAGNA-SIRGAS, POSGAR 2007...)."
         ),
     },
     "lbl_rtx_aviso_zona": {
@@ -1591,7 +1601,10 @@ TR = {
     },
     "col_rtx_revisados": {"es": "Revisados", "en": "Checked"},
     "col_rtx_corregir": {"es": "Se corrigen", "en": "Corrected"},
-    "col_rtx_ya": {"es": "Ya en POSGAR07", "en": "Already POSGAR07"},
+    "col_rtx_ya": {
+        "es": "Ya en la época destino",
+        "en": "Already at target epoch",
+    },
     "col_rtx_sin_fecha": {"es": "Sin fecha", "en": "No date"},
     "col_rtx_fuera": {"es": "Fuera del modelo", "en": "Outside model"},
     "col_rtx_sin_crs": {"es": "Sin CRS", "en": "No CRS"},
@@ -1607,15 +1620,16 @@ TR = {
     "rtx_origen_manual": {"es": "indicada", "en": "entered"},
     "lbl_rtx_nota": {
         "es": (
-            "Se van a corregir {n} puntos ({off} con Offset). \"Ya en POSGAR07\": puntos ya llevados a 2006.632 por esta herramienta o al importar con "
-            "\"Corrección de época\" (quedan anotados en la tabla EpochCorrections), así no se corrigen dos veces. Ojo: los importados con la corrección de época "
-            "ANTES de la v2.90.0 no quedaron anotados -- dejalos fuera de la consulta. Antes de escribir se hace una copia de seguridad de la base junto al "
-            "archivo original."
+            "Se van a llevar {n} puntos a {destino} ({off} con Offset). \"Ya en la época destino\": puntos ya llevados a esa época por esta herramienta o "
+            "al importar con \"Corrección de época\" (quedan anotados en la tabla EpochCorrections), así no se corrigen dos veces; un punto llevado antes "
+            "a otra época parte de esa época. Ojo: los importados con la corrección de época ANTES de la v2.90.0 no quedaron anotados -- dejalos fuera "
+            "de la consulta. Antes de escribir se hace una copia de seguridad de la base junto al archivo original."
         ),
         "en": (
-            "{n} points will be corrected ({off} with Offsets). \"Already POSGAR07\": points already moved to 2006.632 by this tool or on import with \"Epoch "
-            "correction\" (they are logged in the EpochCorrections table), so they are not corrected twice. Note: points imported with epoch correction BEFORE "
-            "v2.90.0 were not logged -- leave them out of the query. A backup of the database is made next to the original file before writing."
+            "{n} points will be moved to {destino} ({off} with Offsets). \"Already at target epoch\": points already moved to that epoch by this tool or "
+            "on import with \"Epoch correction\" (they are logged in the EpochCorrections table), so they are not corrected twice; a point previously "
+            "moved to another epoch starts from that epoch. Note: points imported with epoch correction BEFORE v2.90.0 were not logged -- leave them out "
+            "of the query. A backup of the database is made next to the original file before writing."
         ),
     },
     "lbl_rtx_nota_comparacion": {
@@ -1624,12 +1638,12 @@ TR = {
     },
     "lbl_rtx_nota_muestra": {"es": "(La lista muestra los primeros {n}.)", "en": "(The list shows the first {n}.)"},
     "err_rtx_posgar07": {
-        "es": "No se pudo llevar a POSGAR 2007: {error}\n\nNo se escribió nada en la base.",
-        "en": "Could not bring to POSGAR 2007: {error}\n\nNothing was written to the database.",
+        "es": "No se pudo hacer el cambio de época: {error}\n\nNo se escribió nada en la base.",
+        "en": "Could not change the epoch: {error}\n\nNothing was written to the database.",
     },
     "msg_rtx_posgar07_ok": {
-        "es": "Se llevaron {n} de {previstos} puntos a POSGAR 2007 (época 2006.632).\n\nCopia de seguridad de la base anterior:\n{respaldo}",
-        "en": "{n} of {previstos} points were brought to POSGAR 2007 (epoch 2006.632).\n\nBackup of the previous database:\n{respaldo}",
+        "es": "Se llevaron {n} de {previstos} puntos a {destino}.\n\nCopia de seguridad de la base anterior:\n{respaldo}",
+        "en": "{n} of {previstos} points were moved to {destino}.\n\nBackup of the previous database:\n{respaldo}",
     },
     "msg_rtx_comparacion": {
         "es": "\n\n{n} filas de la tabla COMPARACION (de una versión anterior del plugin) son de estos puntos y no se actualizaron.",
