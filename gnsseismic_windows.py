@@ -3913,6 +3913,20 @@ class GNSSeismicController(QWidget):
         crs_id = crs.authid() or crs.toWkt()
         tabla_q, ids_sql, motivo = db_schema.update_scope_from_query(self.txt_sql.toPlainText())
         ids_consulta = ids_sql if (motivo is None and tabla_q == "POSTPLOT") else None
+        # v2.97.0: si TODOS los puntos ya tienen un cambio de época aplicado, no
+        # hay nada que recalcular: se avisa y no se abre el diálogo.
+        try:
+            pre = recalculo_epoca.planificar(self.conn, self._obtener_grid_vemos(CLAVE_VELAR), ids_sql=ids_consulta,
+                                             crs_trabajo=crs_id, proyectores=self._proyectores_epoca())
+            n_ya = pre.resumen.omitidos_por(recalculo_epoca.YA_RECALCULADO)
+            if n_ya and n_ya == pre.resumen.revisados:
+                QMessageBox.information(self, self.t("dlg_rtx_posgar07_title"), self.t(
+                    "msg_rtx_todos_recalculados", n=n_ya, detalle=self._detalle_ya_recalculados(pre.resumen),
+                    alcance=self.t("rtx_alcance_consulta_corto" if ids_consulta else "rtx_alcance_todo_corto"),
+                ))
+                return
+        except Exception:  # nosec B110 - el diálogo vuelve a planificar y muestra el error si lo hay
+            pass
         resultado = self._confirmar_rtx_posgar07(crs_id, ids_consulta)
         if resultado is None:
             return
@@ -3946,6 +3960,12 @@ class GNSSeismicController(QWidget):
         ("magna", "rtx_destino_magna", vemos.EPOCA_MAGNA_SIRGAS, "VEMOS2022"),
         ("otra", "rtx_destino_otra", None, None),
     )
+
+    def _detalle_ya_recalculados(self, resumen):
+        """"VEL-Ar v2.0 → 2006.632: 6068" (uno por modelo/época destino)."""
+        partes = [self.t("rtx_detalle_ya", modelo=m or "?", destino=f"{ep:.3f}", n=n)
+                  for (m, ep), n in sorted(resumen.ya_recalculados.items(), key=lambda kv: -kv[1])]
+        return "; ".join(partes)
 
     def _texto_epoca_destino(self, epoca):
         for _k, clave_txt, ep, _m in self._DESTINOS_EPOCA:
@@ -4063,6 +4083,11 @@ class GNSSeismicController(QWidget):
         tbl_det.verticalHeader().setVisible(False)
         v.addWidget(tbl_det, 1)
 
+        aviso_ya = QLabel("")
+        aviso_ya.setWordWrap(True)
+        aviso_ya.setStyleSheet("color: #b3261e; font-weight: 600;")
+        aviso_ya.setVisible(False)
+        v.addWidget(aviso_ya)
         nota = QLabel("")
         nota.setWordWrap(True)
         nota.setStyleSheet(ESTILO_ROTULO_TENUE)
@@ -4127,7 +4152,8 @@ class GNSSeismicController(QWidget):
             estado["plan"] = pl
             r = pl.resumen
             epocas = "-" if r.epoca_min is None else f"{r.epoca_min:.3f} - {r.epoca_max:.3f}"
-            valores = (r.revisados, r.corregir, r.omitidos_por(recalculo_epoca.YA_EN_DESTINO),
+            valores = (r.revisados, r.corregir,
+                       r.omitidos_por(recalculo_epoca.YA_RECALCULADO) + r.omitidos_por(recalculo_epoca.YA_EN_DESTINO),
                        r.omitidos_por(recalculo_epoca.SIN_FECHA), r.omitidos_por(recalculo_epoca.FUERA_COBERTURA),
                        r.omitidos_por(recalculo_epoca.SIN_CRS), epocas,
                        self._texto_metros(r.medio_m), self._texto_metros(r.maximo_m))
@@ -4153,6 +4179,9 @@ class GNSSeismicController(QWidget):
                 texto = self.t("lbl_rtx_aviso_parcial", n=r.aviso_parcial) + " " + texto
             if r.comparacion:
                 texto += " " + self.t("lbl_rtx_nota_comparacion", n=r.comparacion)
+            n_ya = r.omitidos_por(recalculo_epoca.YA_RECALCULADO)
+            aviso_ya.setText(self.t("lbl_rtx_ya_recalculados", n=n_ya, detalle=self._detalle_ya_recalculados(r)) if n_ya else "")
+            aviso_ya.setVisible(bool(n_ya))
             if len(pl.cambios) > len(muestra):
                 texto += " " + self.t("lbl_rtx_nota_muestra", n=len(muestra))
             nota.setText(texto)

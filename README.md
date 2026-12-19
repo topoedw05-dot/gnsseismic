@@ -178,7 +178,8 @@ sola transacción):
   `Download_File`) o todo POSTPLOT. Lo corregido, y lo importado con
   "Corrección de época", queda anotado en la tabla `EpochCorrections` (de
   sólo lectura, visible en Buscar y reemplazar) con la lat/lon y el
-  Este/Norte antes y después; la consulta de ejemplo "Corrección de época:
+  Este/Norte antes y después, y no se puede volver a recalcular (para
+  rehacerlo, volver a la copia de seguridad); la consulta de ejemplo "Corrección de época:
   antes / después (Este/Norte)" los muestra con sus deltas.
 
 ## Formatos de archivo de campo soportados

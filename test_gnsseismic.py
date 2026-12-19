@@ -3508,14 +3508,18 @@ class TestRecalculoEpoca(unittest.TestCase):
         self.assertEqual(plan.resumen.corregir, 1)
         self.assertEqual(plan.cambios[0].origen_epoca, self.rep.ORIGEN_FECHA)
 
-    def test_importado_con_otra_epoca_parte_de_esa_epoca(self):
-        # Importado con VEMOS a 2018.0: la época de partida es 2018.0, no la fecha.
+    def test_importado_con_cambio_de_epoca_no_se_recalcula(self):
+        # v2.97.0: importado con VEMOS a 2018.0 -> ya tiene un cambio de época: no se recalcula a ninguna época.
         self.rep.registrar(self.conn, [{"Row_ID": 1, "Station_Text": "1001", "Epoch_From": 2025.4, "Epoch_To": 2018.0,
                                         "Lat_Before": 0.0, "Lon_Before": 0.0, "Lat_After": self.LAT,
                                         "Lon_After": self.LON, "Shift_m": 0.1}], modelo="VEMOS2022", fuente="Importar")
-        plan = self._plan()
-        c = next(x for x in plan.cambios if x.station == "1001")
-        self.assertEqual((c.epoca_obs, c.origen_epoca), (2018.0, self.rep.ORIGEN_REGISTRO))
+        for destino in (velar_ar.EPOCA_POSGAR07, 2018.0, 2020.0):
+            plan = self._plan(epoca_destino=destino)
+            self.assertFalse(any(x.station == "1001" for x in plan.cambios), destino)
+            self.assertEqual(plan.resumen.omitidos_por(self.rep.YA_RECALCULADO), 1)
+            self.assertEqual(plan.resumen.ya_recalculados, {("VEMOS2022", 2018.0): 1})
+        self.assertTrue(self.rep.ya_recalculado(self.conn, 1, self.LAT, self.LON))
+        self.assertFalse(self.rep.ya_recalculado(self.conn, 1, self.LAT + 1e-5, self.LON))
 
     def test_no_pisa_si_cambio_en_el_medio(self):
         plan = self._plan()
@@ -3600,11 +3604,11 @@ class TestRecalculoEpoca(unittest.TestCase):
         self.rep.aplicar(self.conn, plan)
         otra = self.rep.planificar(self.conn, grid, ids_sql=ids_sql, crs_trabajo="EPSG:9377", clave_modelo="VEMOS2022",
                                    epoca_destino=2018.0)
-        self.assertEqual(otra.resumen.omitidos_por(self.rep.YA_EN_DESTINO), 1)
-        # Llevarlo después a otra época parte de 2018.0 (lo anotado), no de la fecha.
+        self.assertEqual(otra.resumen.omitidos_por(self.rep.YA_RECALCULADO), 1)
+        # v2.97.0: tampoco se puede llevar después a otra época.
         p3 = self.rep.planificar(self.conn, grid, ids_sql=ids_sql, crs_trabajo="EPSG:9377", clave_modelo="VEMOS2022",
                                  epoca_destino=2020.0)
-        self.assertEqual((p3.cambios[0].epoca_obs, p3.cambios[0].origen_epoca), (2018.0, self.rep.ORIGEN_REGISTRO))
+        self.assertEqual((p3.resumen.corregir, p3.resumen.omitidos_por(self.rep.YA_RECALCULADO)), (0, 1))
 
     def test_respaldo_con_motivo(self):
         import recalculo_datum as rd
@@ -3632,7 +3636,8 @@ class TestRecalculoEpoca(unittest.TestCase):
             self.assertIn("17", i18n.t(lang, "msg_rtx_posgar07_ok", n=17, previstos=18, respaldo="x", destino="MAGNA"))
             self.assertIn("MAGNA", i18n.t(lang, "lbl_rtx_nota", n=4, off=2, destino="MAGNA"))
             self.assertIn("2020.500", i18n.t(lang, "rtx_destino_epoca", epoca="2020.500"))
-        for k in ("lbl_rtx_destino", "rtx_destino_posgar07", "rtx_destino_magna", "rtx_destino_otra", "preset_epoch_corrections_all",
+        for k in ("lbl_rtx_destino", "lbl_rtx_ya_recalculados", "rtx_detalle_ya", "msg_rtx_todos_recalculados",
+                  "rtx_destino_posgar07", "rtx_destino_magna", "rtx_destino_otra", "preset_epoch_corrections_all",
                   "warn_sr_solo_lectura"):
             self.assertIn(k, i18n.TR, k)
 

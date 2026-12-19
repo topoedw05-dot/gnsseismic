@@ -2,6 +2,17 @@
 
 Historial completo y detallado, de la versión más nueva a la más antigua. El `changelog` de `metadata.txt` (el que muestra QGIS y plugins.qgis.org) es un resumen de una línea por versión.
 
+## v2.97.0
+
+A pedido del usuario: "quiero que el módulo identifique si ya se hizo un recálculo de época; no pueda volver a recalcularlo".
+
+- **Un punto que ya tiene un cambio de época aplicado no se vuelve a recalcular**, a ninguna época destino ni con ningún modelo. Hasta la v2.96.0 sólo se saltaba si la época destino era la misma; con otra destino se recalculaba partiendo de la época anotada. Se reconoce porque está anotado en `EpochCorrections` (por la herramienta o por Importar con "Corrección de época") y su lat/lon actual es la que quedó anotada (`recalculo_epoca.ya_recalculado`). Si la coordenada se reemplazó después (re-medición, edición, una subida retirada y vuelta a importar) ya no es la anotada y se trata como dato nuevo.
+- **Diálogo**: la columna pasa a **"Ya recalculados"** y aparece un aviso en rojo: "⚠ N puntos ya tienen un cambio de época aplicado (VEL-Ar v2.0 → 2006.632: N) y no se pueden volver a recalcular…", con el detalle por modelo y época destino.
+- **Si todos los puntos** de la consulta (o de POSTPLOT) ya están recalculados, la herramienta avisa con un mensaje y no abre el diálogo.
+- Para rehacer un cambio de época (otro modelo u otra época destino) hay que volver a la copia de seguridad `<proyecto>_respaldo_cambio_epoca_….sqlite` (o `_respaldo_posgar07_…` de versiones anteriores); los mensajes lo indican.
+- `recalculo_epoca`: `YA_RECALCULADO` (y `YA_POSGAR07` como alias), `Resumen.ya_recalculados` {(modelo, época destino): n}, `ya_recalculado()`. Claves i18n `lbl_rtx_ya_recalculados`, `rtx_detalle_ya`, `msg_rtx_todos_recalculados`, `rtx_alcance_*_corto`.
+- Pruebas: `test_importado_con_cambio_de_epoca_no_se_recalcula` (bloqueado hacia 2006.632, 2018.0 y 2020.0) y `test_destino_magna_sirgas_2018` ajustada. 323 pruebas. Probado en QGIS 3.34 offscreen: segunda pasada sobre la misma consulta → mensaje sin diálogo; sobre todo POSTPLOT (5 puntos, 3 ya recalculados) → 2 a corregir, 3 "Ya recalculados" y aviso en rojo.
+
 ## v2.96.0
 
 A pedido del usuario: "ponerle un nombre más genérico, porque no siempre se lleva a POSGAR07; si trabaja en otro país como Colombia, allá es época 2018.0".

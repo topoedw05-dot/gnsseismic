@@ -1602,9 +1602,34 @@ TR = {
     "col_rtx_revisados": {"es": "Revisados", "en": "Checked"},
     "col_rtx_corregir": {"es": "Se corrigen", "en": "Corrected"},
     "col_rtx_ya": {
-        "es": "Ya en la época destino",
-        "en": "Already at target epoch",
+        "es": "Ya recalculados",
+        "en": "Already recalculated",
     },
+    "lbl_rtx_ya_recalculados": {
+        "es": (
+            "⚠ {n} puntos ya tienen un cambio de época aplicado ({detalle}) y no se pueden volver a recalcular. "
+            "Para rehacer el cambio de época hay que volver a la copia de seguridad de la base (_respaldo_cambio_epoca_...)."
+        ),
+        "en": (
+            "⚠ {n} points already have an epoch change applied ({detalle}) and cannot be recalculated again. "
+            "To redo the epoch change, go back to the database backup (_respaldo_cambio_epoca_...)."
+        ),
+    },
+    "rtx_detalle_ya": {"es": "{modelo} → {destino}: {n}", "en": "{modelo} → {destino}: {n}"},
+    "msg_rtx_todos_recalculados": {
+        "es": (
+            "Los {n} puntos de {alcance} ya tienen un cambio de época aplicado ({detalle}). No se pueden volver a recalcular.\n\n"
+            "Para rehacer el cambio de época (por ejemplo con otro modelo u otra época destino), abrí la copia de seguridad "
+            "<proyecto>_respaldo_cambio_epoca_AAAAMMDD_HHMMSS.sqlite (o _respaldo_posgar07_ de versiones anteriores) que quedó junto a la base."
+        ),
+        "en": (
+            "The {n} points of {alcance} already have an epoch change applied ({detalle}). They cannot be recalculated again.\n\n"
+            "To redo the epoch change (e.g. with another model or target epoch), open the backup "
+            "<project>_respaldo_cambio_epoca_YYYYMMDD_HHMMSS.sqlite (or _respaldo_posgar07_ from earlier versions) next to the database."
+        ),
+    },
+    "rtx_alcance_consulta_corto": {"es": "la consulta actual", "en": "the current query"},
+    "rtx_alcance_todo_corto": {"es": "POSTPLOT", "en": "POSTPLOT"},
     "col_rtx_sin_fecha": {"es": "Sin fecha", "en": "No date"},
     "col_rtx_fuera": {"es": "Fuera del modelo", "en": "Outside model"},
     "col_rtx_sin_crs": {"es": "Sin CRS", "en": "No CRS"},
@@ -1620,16 +1645,16 @@ TR = {
     "rtx_origen_manual": {"es": "indicada", "en": "entered"},
     "lbl_rtx_nota": {
         "es": (
-            "Se van a llevar {n} puntos a {destino} ({off} con Offset). \"Ya en la época destino\": puntos ya llevados a esa época por esta herramienta o "
-            "al importar con \"Corrección de época\" (quedan anotados en la tabla EpochCorrections), así no se corrigen dos veces; un punto llevado antes "
-            "a otra época parte de esa época. Ojo: los importados con la corrección de época ANTES de la v2.90.0 no quedaron anotados -- dejalos fuera "
-            "de la consulta. Antes de escribir se hace una copia de seguridad de la base junto al archivo original."
+            "Se van a llevar {n} puntos a {destino} ({off} con Offset). \"Ya recalculados\": puntos que ya tienen un cambio de época, hecho con esta "
+            "herramienta o al importar con \"Corrección de época\" (quedan anotados en la tabla EpochCorrections); no se vuelven a recalcular. Ojo: los "
+            "importados con la corrección de época ANTES de la v2.90.0 no quedaron anotados -- dejalos fuera de la consulta. Antes de escribir se hace "
+            "una copia de seguridad de la base junto al archivo original."
         ),
         "en": (
-            "{n} points will be moved to {destino} ({off} with Offsets). \"Already at target epoch\": points already moved to that epoch by this tool or "
-            "on import with \"Epoch correction\" (they are logged in the EpochCorrections table), so they are not corrected twice; a point previously "
-            "moved to another epoch starts from that epoch. Note: points imported with epoch correction BEFORE v2.90.0 were not logged -- leave them out "
-            "of the query. A backup of the database is made next to the original file before writing."
+            "{n} points will be moved to {destino} ({off} with Offsets). \"Already recalculated\": points that already have an epoch change, made "
+            "with this tool or on import with \"Epoch correction\" (they are logged in the EpochCorrections table); they are not recalculated again. "
+            "Note: points imported with epoch correction BEFORE v2.90.0 were not logged -- leave them out of the query. A backup of the database is made "
+            "next to the original file before writing."
         ),
     },
     "lbl_rtx_nota_comparacion": {

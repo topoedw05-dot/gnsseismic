@@ -15,9 +15,10 @@ Illapel 2015), así que esos puntos quedan corridos respecto del preplot.
 Qué hace, por registro de POSTPLOT (las filas de la consulta actual o toda la
 tabla):
 
-1. Época de observación: el último cambio de época registrado para ese punto
-   (tabla `EpochCorrections`, ver abajo) si su coordenada sigue siendo la que
-   quedó; si no, `Julian_Date_Local` (AAAADDD), `Survey_Time_GMT` o
+0. Si el punto ya tiene un cambio de época aplicado (está anotado en
+   `EpochCorrections` y su coordenada sigue siendo la que quedó), NO se vuelve
+   a recalcular, a ninguna época ni con ningún modelo (v2.97.0).
+1. Época de observación: `Julian_Date_Local` (AAAADDD), `Survey_Time_GMT` o
    `Survey_Time_Local`; si no trae fecha, la época que indique el usuario (o se
    omite).
 2. Con VEL-Ar v2.0 (IGN, `velar_ar.py`, por defecto) lleva WGS84_Latitude/
@@ -39,9 +40,10 @@ tabla):
 
 Cada punto corregido queda anotado en la tabla `EpochCorrections` (propia del
 plugin, se crea sola) con la época de origen y destino y la lat/lon antes y
-después. Así la herramienta reconoce los puntos que ya están en POSGAR07 y no
-los corrige dos veces; la importación con "Corrección de época" activa también
-anota ahí lo que sube (ver `registrar`).
+después. Así la herramienta reconoce los puntos que ya tienen un cambio de
+época y no los vuelve a recalcular; la importación con "Corrección de época"
+activa también anota ahí lo que sube (ver `registrar`). Para rehacer un cambio
+de época hay que volver a la copia de seguridad de la base.
 
 Módulo sin Qt/QGIS (sqlite3 + velar_ar + pyproj opcional), probado en
 `test_gnsseismic.py`. Ver `planificar` y `aplicar`; la copia de seguridad la
@@ -106,8 +108,9 @@ COLUMNAS_PLANAS = (("Easting_Before", "DOUBLE"), ("Northing_Before", "DOUBLE"), 
                    ("Northing_After", "DOUBLE"), ("Grid_System", "TEXT"))
 
 # Motivos por los que un registro no se corrige (claves de `Resumen.omitidos`).
-YA_EN_DESTINO = "ya_en_destino"   # ya está en la época destino
-YA_POSGAR07 = YA_EN_DESTINO        # nombre anterior (v2.90-2.95)
+YA_EN_DESTINO = "ya_en_destino"   # su época de observación ya es la destino
+YA_RECALCULADO = "ya_recalculado"  # v2.97.0: ya tiene un cambio de época aplicado: no se vuelve a recalcular
+YA_POSGAR07 = YA_RECALCULADO       # nombre anterior (v2.90-2.95)
 SIN_FECHA = "sin_fecha"
 FUERA_COBERTURA = "fuera_cobertura"
 SIN_COORDENADA = "sin_coordenada"
@@ -147,6 +150,8 @@ class Resumen:
     por_manual: int = 0
     offsets: int = 0                 # registros a los que además se les corren los Offset
     comparacion: int = 0             # filas de COMPARACION de esos puntos (a regenerar)
+    # v2.97.0: (modelo, época destino) -> cantidad, de los puntos que ya tienen un cambio de época
+    ya_recalculados: Dict[Tuple[str, float], int] = field(default_factory=dict)
     # Avisos (sólo con VEMOS; los puntos igual se corrigen):
     aviso_zona_sismica: int = 0      # zona de Maule/Illapel y el intervalo cruza el sismo
     aviso_vigencia: int = 0          # época de observación fuera del periodo del modelo
@@ -263,16 +268,27 @@ def crear_tabla_log(conn: sqlite3.Connection) -> None:
             conn.execute(f"ALTER TABLE [{TABLA_LOG}] ADD COLUMN {col} {tipo}")  # nosec B608
 
 
-def _ultimo_registro(conn) -> Dict[int, Tuple[float, float, float]]:
-    """{Row_ID: (Epoch_To, Lat_After, Lon_After)} del último cambio de época
-    anotado para cada registro de POSTPLOT."""
+def _ultimo_registro(conn) -> Dict[int, Tuple[float, float, float, str]]:
+    """{Row_ID: (Epoch_To, Lat_After, Lon_After, Model)} del último cambio de
+    época anotado para cada registro de POSTPLOT."""
     if not _tabla_existe(conn, TABLA_LOG):
         return {}
     filas = conn.execute(
-        f"SELECT Row_ID, Epoch_To, Lat_After, Lon_After FROM [{TABLA_LOG}] "  # nosec B608 - nombre fijo del módulo
+        f"SELECT Row_ID, Epoch_To, Lat_After, Lon_After, Model FROM [{TABLA_LOG}] "  # nosec B608 - nombre fijo del módulo
         "WHERE Table_Name = 'POSTPLOT' ORDER BY Log_ID"
     ).fetchall()
-    return {int(r[0]): (float(r[1]), float(r[2]), float(r[3])) for r in filas if None not in r}
+    return {int(r[0]): (float(r[1]), float(r[2]), float(r[3]), str(r[4] or "")) for r in filas if None not in r[:4]}
+
+
+def ya_recalculado(conn, rowid: int, lat, lon, registro=None) -> bool:
+    """True si el registro `rowid` de POSTPLOT ya tiene un cambio de época
+    aplicado: su lat/lon actual es la que quedó anotada en EpochCorrections.
+    (Si la coordenada se reemplazó después -- re-medición, edición -- ya no
+    es la anotada y se trata como un dato nuevo.)"""
+    previo = (registro if registro is not None else _ultimo_registro(conn)).get(int(rowid))
+    la, lo = _num(lat), _num(lon)
+    return (previo is not None and la is not None and lo is not None
+            and abs(previo[1] - la) < TOL_GRADOS and abs(previo[2] - lo) < TOL_GRADOS)
 
 
 def _offsets(dn, de, azimut):
@@ -343,14 +359,18 @@ def planificar(conn: sqlite3.Connection, modelo, ids_sql: Optional[str] = None,
             omitir(SIN_COORDENADA)
             continue
         h = _num(d.get("WGS84_Height")) or 0.0
+        # 0) v2.97.0: un punto que ya tiene un cambio de época aplicado NO se
+        # vuelve a recalcular (a ninguna época, con ningún modelo). Para
+        # rehacerlo hay que volver a la copia de seguridad.
+        if ya_recalculado(conn, rowid, lat, lon, log):
+            previo = log[rowid]
+            k = (previo[3], previo[0])
+            res.ya_recalculados[k] = res.ya_recalculados.get(k, 0) + 1
+            omitir(YA_RECALCULADO)
+            continue
         # 1) época de observación
-        t_obs, origen = None, None
-        previo = log.get(rowid)
-        if previo is not None and abs(previo[1] - lat) < TOL_GRADOS and abs(previo[2] - lon) < TOL_GRADOS:
-            t_obs, origen = previo[0], ORIGEN_REGISTRO
-        if t_obs is None:
-            t_obs = epoca_de_registro(d.get("Julian_Date_Local"), d.get("Survey_Time_GMT"), d.get("Survey_Time_Local"))
-            origen = ORIGEN_FECHA if t_obs is not None else None
+        t_obs = epoca_de_registro(d.get("Julian_Date_Local"), d.get("Survey_Time_GMT"), d.get("Survey_Time_Local"))
+        origen = ORIGEN_FECHA if t_obs is not None else None
         if t_obs is None and epoca_sin_fecha is not None:
             t_obs, origen = float(epoca_sin_fecha), ORIGEN_MANUAL
         if t_obs is None:
