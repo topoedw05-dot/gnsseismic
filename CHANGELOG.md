@@ -2,6 +2,16 @@
 
 Historial completo y detallado, de la versión más nueva a la más antigua. El `changelog` de `metadata.txt` (el que muestra QGIS y plugins.qgis.org) es un resumen de una línea por versión.
 
+## v2.95.0
+
+A pedido del usuario: "debería aparecer la tabla EpochCorrections en la base de datos; sólo veo POSTPLOT y PREPLOT".
+
+- **Buscar y reemplazar → Tabla**: además de POSTPLOT y PREPLOT ofrece **EpochCorrections** cuando el proyecto la tiene (se crea la primera vez que se corrige una época). El combo se arma al abrir el proyecto (`_tablas_consultables`, `_poblar_tablas_buscar_reemplazar`). Buscar funciona igual que en las otras tablas.
+- **Sólo lectura**: con EpochCorrections elegida, el botón **Reemplazar** queda deshabilitado (y si se llega a usar, avisa `warn_sr_solo_lectura`). Tampoco se puede editar ni borrar desde la tabla de resultados (no está en `DELETABLE_TABLES`). Modificarla rompería la protección contra corregir dos veces.
+- **Asistente de filtro** (Columna / Condición / Valor): si la consulta de la consola es sobre EpochCorrections, el combo Columna muestra sus columnas.
+- **Consultas de ejemplo**: nueva **"EpochCorrections (todas las columnas)"** (`SELECT * FROM EpochCorrections`), además de "Corrección de época: antes / después (Este/Norte)".
+- Probado en QGIS 3.34 offscreen: proyecto sin la tabla → sólo POSTPLOT/PREPLOT; con la tabla → aparece, columnas correctas, Buscar arma `SELECT * FROM EpochCorrections WHERE ...`, Reemplazar deshabilitado y sin cambios en la base. 322 pruebas.
+
 ## v2.94.0
 
 A pedido del usuario: "quitar la tabla de comparación de la base de datos y del módulo de creación del proyecto". Ninguna función del plugin escribía en COMPARACION desde que se quitó la ventana Comparar (v2.69.0).

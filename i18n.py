@@ -2776,6 +2776,14 @@ TR = {
     "lbl_query_preset": {"es": "Consulta de ejemplo:", "en": "Example query:"},
     "preset_custom": {"es": "Personalizada", "en": "Custom"},
     "preset_postplot_all": {"es": "POSTPLOT (todos)", "en": "POSTPLOT (all)"},
+    "preset_epoch_corrections_all": {
+        "es": "EpochCorrections (todas las columnas)",
+        "en": "EpochCorrections (all columns)",
+    },
+    "warn_sr_solo_lectura": {
+        "es": "{tabla} es el registro de las correcciones de época: se puede buscar y consultar, pero no modificar.",
+        "en": "{tabla} is the epoch-correction log: it can be searched and queried, but not modified.",
+    },
     "preset_epoch_corrections": {
         "es": "Corrección de época: antes / después (Este/Norte)",
         "en": "Epoch correction: before / after (Easting/Northing)",

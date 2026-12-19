@@ -1444,6 +1444,7 @@ class GNSSeismicController(QWidget):
         "postplot_by_station_value",
         "postplot_by_julian_date_local",
         "epoch_corrections",
+        "epoch_corrections_all",
     ]
     _PRESET_SQL = {
         "custom": None,
@@ -1462,6 +1463,7 @@ class GNSSeismicController(QWidget):
             "       ROUND(Shift_m, 3) AS Desplazamiento_m, Grid_System, Lat_Before, Lon_Before, Lat_After, Lon_After, Applied_At, Source\n"
             "FROM EpochCorrections ORDER BY Log_ID"
         ),
+        "epoch_corrections_all": "SELECT * FROM EpochCorrections",
     }
     _PRESET_KEY_LABELS = {
         "custom": "preset_custom",
@@ -1472,6 +1474,7 @@ class GNSSeismicController(QWidget):
         "postplot_by_station_value": "preset_postplot_by_station_value",
         "postplot_by_julian_date_local": "preset_postplot_by_julian_date_local",
         "epoch_corrections": "preset_epoch_corrections",
+        "epoch_corrections_all": "preset_epoch_corrections_all",
     }
 
     # -- Formatos del combo "Formato de exportación:" de "Base de Datos"
@@ -3688,6 +3691,7 @@ class GNSSeismicController(QWidget):
         # el proyecto abierto -- antes de la primera vez que se abre o
         # crea un proyecto, ese combo queda vacío (no hay esquema todavía
         # que leer).
+        self._poblar_tablas_buscar_reemplazar()
         self._poblar_columnas_buscar_reemplazar()
         self._poblar_columnas_wizard_bd(forzar=True)
 
@@ -10397,6 +10401,7 @@ class GNSSeismicController(QWidget):
         for tabla in ("POSTPLOT", "PREPLOT"):
             self.cb_sr_tabla.addItem(tabla, tabla)
         self.cb_sr_tabla.currentIndexChanged.connect(self._poblar_columnas_buscar_reemplazar)
+        self.cb_sr_tabla.currentIndexChanged.connect(self._actualizar_btn_reemplazar_sr)
         self.cb_sr_columna = QComboBox()
         self.cb_sr_columna.setSizeAdjustPolicy(
             _valor_enum(QComboBox, "AdjustToMinimumContentsLengthWithIcon", "SizeAdjustPolicy")
@@ -10595,13 +10600,49 @@ class GNSSeismicController(QWidget):
             combo.blockSignals(False)
 
     def _tabla_de_consulta_actual(self):
-        """Tabla (POSTPLOT/PREPLOT) sobre la que trabaja el
-        asistente: la de la consulta de la consola si es un SELECT simple
-        de una tabla del proyecto; si no, POSTPLOT."""
+        """Tabla (POSTPLOT/PREPLOT, o EpochCorrections desde la v2.95.0) sobre
+        la que trabaja el asistente: la de la consulta de la consola si es un
+        SELECT simple de una tabla del proyecto; si no, POSTPLOT."""
         partes = db_schema.split_simple_select(self.txt_sql.toPlainText())
-        if partes is not None and partes[1].upper() in db_schema.DELETABLE_TABLES:
-            return partes[1].upper()
+        if partes is not None:
+            for tabla in self._tablas_consultables():
+                if partes[1].upper() == tabla.upper():
+                    return tabla
         return "POSTPLOT"
+
+    def _tablas_consultables(self):
+        """Tablas que el panel de Base de Datos ofrece para buscar/filtrar:
+        POSTPLOT y PREPLOT y, si existe en el proyecto, EpochCorrections (el
+        registro de las correcciones de época; sólo lectura, v2.95.0)."""
+        tablas = ["POSTPLOT", "PREPLOT"]
+        if self.conn is not None:
+            with contextlib.suppress(Exception):
+                if self.conn.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name = ?", (recalculo_epoca.TABLA_LOG,)
+                ).fetchone() is not None:
+                    tablas.append(recalculo_epoca.TABLA_LOG)
+        return tablas
+
+    def _poblar_tablas_buscar_reemplazar(self):
+        """Repuebla el combo Tabla de "Buscar y reemplazar" según las tablas
+        del proyecto abierto (ver `_tablas_consultables`)."""
+        if not hasattr(self, "cb_sr_tabla"):
+            return
+        previa = self.cb_sr_tabla.currentData()
+        self.cb_sr_tabla.blockSignals(True)
+        self.cb_sr_tabla.clear()
+        for tabla in self._tablas_consultables():
+            self.cb_sr_tabla.addItem(tabla, tabla)
+        idx = self.cb_sr_tabla.findData(previa)
+        self.cb_sr_tabla.setCurrentIndex(idx if idx >= 0 else 0)
+        self.cb_sr_tabla.blockSignals(False)
+        self._actualizar_btn_reemplazar_sr()
+
+    def _actualizar_btn_reemplazar_sr(self, *_args):
+        """"Reemplazar" sólo para POSTPLOT/PREPLOT: EpochCorrections es de sólo
+        lectura (editarla rompería la protección contra corregir dos veces)."""
+        if hasattr(self, "btn_sr_reemplazar"):
+            self.btn_sr_reemplazar.setEnabled(self.cb_sr_tabla.currentData() in db_schema.DELETABLE_TABLES)
 
     def _poblar_columnas_wizard_bd(self, forzar=False):
         """Columnas reales de la tabla de la consulta actual (sin ID) en el
@@ -11441,6 +11482,9 @@ class GNSSeismicController(QWidget):
         columna = self.cb_sr_columna.currentText()
         if not tabla or not columna:
             QMessageBox.warning(self, self.t("warn_missing_data_title"), self.t("err_sr_missing_column"))
+            return
+        if tabla not in db_schema.DELETABLE_TABLES:
+            QMessageBox.information(self, self.t("warn_missing_data_title"), self.t("warn_sr_solo_lectura", tabla=tabla))
             return
         buscar = self.txt_sr_buscar.text()
         reemplazar = self.txt_sr_reemplazar.text()
