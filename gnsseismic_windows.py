@@ -129,6 +129,7 @@ from . import vemos
 from . import velar_ar
 from . import qld_reader
 from . import recalculo_datum
+from . import recalculo_epoca
 from . import i18n
 
 
@@ -1443,6 +1444,7 @@ class GNSSeismicController(QWidget):
         "postplot_by_station_value",
         "postplot_by_julian_date_local",
         "comparacion_fuera_tol",
+        "epoch_corrections",
     ]
     _PRESET_SQL = {
         "custom": None,
@@ -1453,6 +1455,15 @@ class GNSSeismicController(QWidget):
         "postplot_by_station_value": "SELECT * FROM POSTPLOT WHERE Station_Value = 100",
         "postplot_by_julian_date_local": "SELECT * FROM POSTPLOT WHERE Julian_Date_Local = 1",
         "comparacion_fuera_tol": "SELECT * FROM COMPARACION WHERE Dentro_Tolerancia = 0",
+        # v2.92.0: coordenadas antes/después de la corrección de época (ver `recalculo_epoca.py`).
+        "epoch_corrections": (
+            "SELECT Station_Text, Model, ROUND(Epoch_From, 3) AS Epoca_Obs, Epoch_To AS Epoca_Destino,\n"
+            "       ROUND(Easting_Before, 3) AS Este_Epoca_Obs, ROUND(Northing_Before, 3) AS Norte_Epoca_Obs,\n"
+            "       ROUND(Easting_After, 3) AS Este_POSGAR07, ROUND(Northing_After, 3) AS Norte_POSGAR07,\n"
+            "       ROUND(Easting_After - Easting_Before, 3) AS Delta_Este, ROUND(Northing_After - Northing_Before, 3) AS Delta_Norte,\n"
+            "       ROUND(Shift_m, 3) AS Desplazamiento_m, Grid_System, Lat_Before, Lon_Before, Lat_After, Lon_After, Applied_At, Source\n"
+            "FROM EpochCorrections ORDER BY Log_ID"
+        ),
     }
     _PRESET_KEY_LABELS = {
         "custom": "preset_custom",
@@ -1463,6 +1474,7 @@ class GNSSeismicController(QWidget):
         "postplot_by_station_value": "preset_postplot_by_station_value",
         "postplot_by_julian_date_local": "preset_postplot_by_julian_date_local",
         "comparacion_fuera_tol": "preset_comparacion_fuera_tol",
+        "epoch_corrections": "preset_epoch_corrections",
     }
 
     # -- Formatos del combo "Formato de exportación:" de "Base de Datos"
@@ -3507,6 +3519,7 @@ class GNSSeismicController(QWidget):
         self._cargar_ajuste_sin_datum()
         self._cargar_factor_escala_guardado()
         self._cargar_config_survey_guardada()
+        self._completar_planas_epoca()
         self.actualizar_conteos()
 
     def _detectar_raiz_proyecto(self, db_path: str) -> str:
@@ -3854,6 +3867,236 @@ class GNSSeismicController(QWidget):
         tbl.resizeColumnsToContents()
         tbl.setMinimumWidth(min(1200, tbl.horizontalHeader().length() + 30))
         tbl.setMinimumHeight(min(320, 40 + 30 * len(orden)))
+        resultado = (dlg.exec if hasattr(dlg, "exec") else dlg.exec_)()
+        if resultado != _valor_enum(QDialog, "Accepted", "DialogCode"):
+            return None
+        return estado["plan"]
+
+    # -- Llevar puntos RTX (época actual) a POSGAR 2007 (v2.90.0) --------------
+    # Ver `recalculo_epoca.py`: VEL-Ar lleva la lat/lon de POSTPLOT de su época
+    # de observación a 2006.632 y Este/Norte/Offset se corren lo mismo. Alcance:
+    # las filas de la consulta de la consola (si es de POSTPLOT) o toda la
+    # tabla. Previsualización primero; al confirmar, copia de seguridad y una
+    # sola transacción. Lo corregido queda anotado en `EpochCorrections`.
+    def _proyectores_epoca(self):
+        """Fábrica de proyecciones para `recalculo_epoca`, con la misma opción
+        "Proyectar sin transformación de datum" del proyecto. None sin pyproj."""
+        try:
+            return recalculo_epoca.proyectores_pyproj(sin_datum=self._proyectar_sin_datum())
+        except ImportError:
+            return None
+
+    @_escritura(silencioso=True)
+    def _completar_planas_epoca(self):
+        """v2.92.0: completa Este/Norte antes y después en EpochCorrections (las
+        anotaciones de la v2.90/2.91 y de Importar no los tenían). Silencioso:
+        es sólo el registro del plugin; si falla, no pasa nada."""
+        if self.conn is None:
+            return
+        try:
+            crs = self._working_crs()
+            n = recalculo_epoca.completar_planas(self.conn, crs.authid() or crs.toWkt(), self._proyectores_epoca())
+            if n:
+                self.conn.commit()
+        except Exception:
+            with contextlib.suppress(Exception):
+                self.conn.rollback()
+
+    @_escritura()
+    def rtx_a_posgar07_bd(self):
+        if not self._require_project():
+            return
+        if self._obtener_grid_vemos(CLAVE_VELAR) is None:
+            return
+        crs = self._working_crs()
+        crs_id = crs.authid() or crs.toWkt()
+        tabla_q, ids_sql, motivo = db_schema.update_scope_from_query(self.txt_sql.toPlainText())
+        ids_consulta = ids_sql if (motivo is None and tabla_q == "POSTPLOT") else None
+        resultado = self._confirmar_rtx_posgar07(crs_id, ids_consulta)
+        if resultado is None:
+            return
+        plan = resultado
+        if plan.n_escrituras == 0:
+            return
+        try:
+            respaldo = recalculo_datum.respaldar(self.conn, self._ruta_archivo_conexion(), motivo="posgar07")
+        except Exception as e:
+            QMessageBox.critical(self, self.t("err_title"), self.t("err_recalculo_respaldo", error=e))
+            return
+        try:
+            n = recalculo_epoca.aplicar(self.conn, plan)
+        except Exception as e:
+            QMessageBox.critical(self, self.t("err_title"), self.t("err_rtx_posgar07", error=e) + "\n\n" + respaldo)
+            return
+        self.actualizar_conteos()
+        extra = self.t("msg_rtx_comparacion", n=plan.resumen.comparacion) if plan.resumen.comparacion else ""
+        QMessageBox.information(
+            self, self.t("dlg_rtx_posgar07_title"),
+            self.t("msg_rtx_posgar07_ok", n=n, previstos=plan.n_escrituras, respaldo=respaldo) + extra,
+        )
+
+    def _confirmar_rtx_posgar07(self, crs_id, ids_consulta):
+        """Previsualización del paso a POSGAR 2007: modelo (VEL-Ar o VEMOS),
+        alcance, época para los puntos sin fecha, Offset sí/no, resumen y los
+        primeros puntos que cambian. Devuelve el plan a aplicar o None si se
+        cancela."""
+        estado = {"plan": None, "clave": CLAVE_VELAR}
+        dlg = QDialog(self)
+        dlg.setWindowTitle(self.t("dlg_rtx_posgar07_title"))
+        v = QVBoxLayout(dlg)
+        intro = QLabel(self.t("lbl_rtx_intro", crs=crs_id if len(crs_id) < 40 else crs_id[:40] + "..."))
+        intro.setWordWrap(True)
+        v.addWidget(intro)
+
+        # v2.91.0: además de VEL-Ar, los modelos VEMOS (los mismos de Importar).
+        fila_mod = QHBoxLayout()
+        fila_mod.addWidget(QLabel(self.t("lbl_epoca_modelo")))
+        cb_modelo = QComboBox()
+        cb_modelo.addItem("VEL-Ar v2.0 · POSGAR07 · Argentina (IGN)", CLAVE_VELAR)
+        for k in vemos.ORDEN_MODELOS:
+            m = vemos.MODELOS[k]
+            cb_modelo.addItem(f"{k} · {m['marco']} · {m['t_ini']:.1f}-{m['t_fin']:.1f}", k)
+        fila_mod.addWidget(cb_modelo, 1)
+        v.addLayout(fila_mod)
+        aviso_modelo = QLabel(self.t("lbl_rtx_aviso_vemos"))
+        aviso_modelo.setWordWrap(True)
+        aviso_modelo.setStyleSheet(ESTILO_ROTULO_TENUE)
+        aviso_modelo.setVisible(False)
+        v.addWidget(aviso_modelo)
+
+        fila_alc = QHBoxLayout()
+        fila_alc.addWidget(QLabel(self.t("lbl_rtx_alcance")))
+        cb_alcance = QComboBox()
+        if ids_consulta is not None:
+            cb_alcance.addItem(self.t("rtx_alcance_consulta"), "consulta")
+        cb_alcance.addItem(self.t("rtx_alcance_todo"), "todo")
+        fila_alc.addWidget(cb_alcance, 1)
+        v.addLayout(fila_alc)
+        if ids_consulta is None:
+            nota_alc = QLabel(self.t("lbl_rtx_sin_consulta"))
+            nota_alc.setWordWrap(True)
+            nota_alc.setStyleSheet(ESTILO_ROTULO_TENUE)
+            v.addWidget(nota_alc)
+
+        fila_ep = QHBoxLayout()
+        chk_sin_fecha = QCheckBox(self.t("chk_rtx_sin_fecha"))
+        chk_sin_fecha.setChecked(False)
+        fila_ep.addWidget(chk_sin_fecha, 1)
+        spn_ep = QDoubleSpinBox()
+        spn_ep.setDecimals(3)
+        spn_ep.setRange(2006.7, 2100.0)
+        spn_ep.setSingleStep(0.1)
+        spn_ep.setValue(round(vemos.epoca_de_fecha(datetime.now()), 3))
+        spn_ep.setEnabled(False)
+        fila_ep.addWidget(spn_ep)
+        v.addLayout(fila_ep)
+        chk_offsets = QCheckBox(self.t("chk_rtx_offsets"))
+        chk_offsets.setChecked(True)
+        v.addWidget(chk_offsets)
+
+        claves = ("col_rtx_revisados", "col_rtx_corregir", "col_rtx_ya", "col_rtx_sin_fecha", "col_rtx_fuera",
+                  "col_rtx_sin_crs", "col_rtx_epocas", "col_rec_medio", "col_rec_maximo")
+        tbl_res = QTableWidget(1, len(claves))
+        tbl_res.setHorizontalHeaderLabels([self.t(k) for k in claves])
+        tbl_res.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        tbl_res.verticalHeader().setVisible(False)
+        tbl_res.setMaximumHeight(70)
+        v.addWidget(tbl_res)
+
+        claves_det = ("col_rtx_punto", "col_rtx_epoca", "col_rtx_origen", "col_rtx_de", "col_rtx_dn", "col_rtx_desplaz")
+        tbl_det = QTableWidget(0, len(claves_det))
+        tbl_det.setHorizontalHeaderLabels([self.t(k) for k in claves_det])
+        tbl_det.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        tbl_det.verticalHeader().setVisible(False)
+        v.addWidget(tbl_det, 1)
+
+        nota = QLabel("")
+        nota.setWordWrap(True)
+        nota.setStyleSheet(ESTILO_ROTULO_TENUE)
+        v.addWidget(nota)
+        fila_btn = QHBoxLayout()
+        fila_btn.addStretch(1)
+        btn_cancelar = QPushButton(self.t("btn_cancel"))
+        btn_cancelar.clicked.connect(dlg.reject)
+        btn_aplicar = QPushButton(self.t("btn_recalculo_aplicar"))
+        btn_aplicar.setDefault(True)
+        btn_aplicar.clicked.connect(dlg.accept)
+        fila_btn.addWidget(btn_cancelar)
+        fila_btn.addWidget(btn_aplicar)
+        v.addLayout(fila_btn)
+        textos_origen = {
+            recalculo_epoca.ORIGEN_FECHA: self.t("rtx_origen_fecha"),
+            recalculo_epoca.ORIGEN_REGISTRO: self.t("rtx_origen_registro"),
+            recalculo_epoca.ORIGEN_MANUAL: self.t("rtx_origen_manual"),
+        }
+
+        def planificar(*_args):
+            spn_ep.setEnabled(chk_sin_fecha.isChecked())
+            ids = ids_consulta if cb_alcance.currentData() == "consulta" else None
+            clave = cb_modelo.currentData()
+            modelo = self._obtener_grid_vemos(clave)
+            if modelo is None:
+                # No se pudo cargar (sin internet y sin el TXT): se vuelve al anterior.
+                cb_modelo.blockSignals(True)
+                cb_modelo.setCurrentIndex(max(0, cb_modelo.findData(estado["clave"])))
+                cb_modelo.blockSignals(False)
+                return
+            estado["clave"] = clave
+            aviso_modelo.setVisible(clave != CLAVE_VELAR)
+            try:
+                pl = recalculo_epoca.planificar(
+                    self.conn, modelo, ids_sql=ids, crs_trabajo=crs_id,
+                    epoca_sin_fecha=spn_ep.value() if chk_sin_fecha.isChecked() else None,
+                    corregir_offsets=chk_offsets.isChecked(), clave_modelo=clave,
+                    proyectores=self._proyectores_epoca(),
+                )
+            except Exception as e:
+                QMessageBox.critical(dlg, self.t("err_title"), self.t("err_rtx_posgar07", error=e))
+                estado["plan"] = None
+                btn_aplicar.setEnabled(False)
+                return
+            estado["plan"] = pl
+            r = pl.resumen
+            epocas = "-" if r.epoca_min is None else f"{r.epoca_min:.3f} - {r.epoca_max:.3f}"
+            valores = (r.revisados, r.corregir, r.omitidos_por(recalculo_epoca.YA_POSGAR07),
+                       r.omitidos_por(recalculo_epoca.SIN_FECHA), r.omitidos_por(recalculo_epoca.FUERA_COBERTURA),
+                       r.omitidos_por(recalculo_epoca.SIN_CRS), epocas,
+                       self._texto_metros(r.medio_m), self._texto_metros(r.maximo_m))
+            for col, val in enumerate(valores):
+                tbl_res.setItem(0, col, QTableWidgetItem(str(val)))
+            muestra = pl.cambios[:500]
+            tbl_det.setRowCount(len(muestra))
+            for fila, c in enumerate(muestra):
+                textos = (str(c.station or ""), f"{c.epoca_obs:.3f}", textos_origen.get(c.origen_epoca, ""),
+                          self._texto_metros(c.d_este), self._texto_metros(c.d_norte),
+                          self._texto_metros(c.desplazamiento_m))
+                for col, txt in enumerate(textos):
+                    tbl_det.setItem(fila, col, QTableWidgetItem(txt))
+            texto = self.t("lbl_rtx_nota", n=pl.n_escrituras, off=r.offsets)
+            if r.aviso_zona_sismica:
+                texto = self.t("lbl_rtx_aviso_zona", n=r.aviso_zona_sismica, modelo=clave) + " " + texto
+            if r.aviso_vigencia:
+                m = vemos.MODELOS.get(clave, {})
+                texto = self.t("lbl_rtx_aviso_vigencia", n=r.aviso_vigencia, modelo=clave,
+                               ini=f"{m.get('t_ini', 0):.1f}", fin=f"{m.get('t_fin', 0):.1f}") + " " + texto
+            if r.aviso_parcial:
+                texto = self.t("lbl_rtx_aviso_parcial", n=r.aviso_parcial) + " " + texto
+            if r.comparacion:
+                texto += " " + self.t("lbl_rtx_nota_comparacion", n=r.comparacion)
+            if len(pl.cambios) > len(muestra):
+                texto += " " + self.t("lbl_rtx_nota_muestra", n=len(muestra))
+            nota.setText(texto)
+            btn_aplicar.setEnabled(pl.n_escrituras > 0)
+
+        cb_modelo.currentIndexChanged.connect(planificar)
+        cb_alcance.currentIndexChanged.connect(planificar)
+        chk_sin_fecha.toggled.connect(planificar)
+        spn_ep.editingFinished.connect(planificar)
+        chk_offsets.toggled.connect(planificar)
+        planificar()
+        tbl_res.resizeColumnsToContents()
+        tbl_det.resizeColumnsToContents()
+        dlg.resize(min(1280, max(720, tbl_res.horizontalHeader().length() + 40)), 680)
         resultado = (dlg.exec if hasattr(dlg, "exec") else dlg.exec_)()
         if resultado != _valor_enum(QDialog, "Accepted", "DialogCode"):
             return None
@@ -5869,6 +6112,8 @@ class GNSSeismicController(QWidget):
             f["epoca_obs"] = t_obs
             f["epoca_desplaz_m"] = r.desplazamiento_m
             f["epoca_corregida"] = True
+            f["epoca_destino"] = t_ref
+            f["epoca_modelo"] = nombre
             n_ok += 1
             desplazamientos.append(r.desplazamiento_m)
             if es_velar:
@@ -5911,6 +6156,30 @@ class GNSSeismicController(QWidget):
                     self.t("warn_epoca_fuera_body", n=n_fuera, total=len(filas), modelo=nombre, cob=cob),
                 )
         self._vemos_ult_n_fuera = n_fuera if n_fuera else None
+
+    def _registrar_epoca_subida(self, filas, ids):
+        """Anota en `EpochCorrections` (ver `recalculo_epoca.py`) los puntos que
+        se suben con la corrección de época aplicada, para que "Llevar puntos
+        RTX a POSGAR 2007" de Base de Datos no los vuelva a corregir. Es sólo
+        un registro: si falla, la subida sigue igual."""
+        try:
+            por_modelo = {}
+            for f, rid in zip(filas, ids):
+                if not f.get("epoca_corregida") or f.get("epoca_destino") is None:
+                    continue
+                por_modelo.setdefault(f.get("epoca_modelo") or "", []).append({
+                    "Row_ID": rid, "Station_Text": f.get("nombre"), "Epoch_From": f["epoca_obs"],
+                    "Epoch_To": f["epoca_destino"], "Lat_Before": f["lat_sin_epoca"], "Lon_Before": f["lon_sin_epoca"],
+                    "Lat_After": f["lat"], "Lon_After": f["lon"], "Shift_m": f.get("epoca_desplaz_m"),
+                })
+            for modelo, entradas in por_modelo.items():
+                recalculo_epoca.registrar(self.conn, entradas, modelo=modelo, fuente="Importar")
+            if por_modelo:
+                crs = self._working_crs()
+                recalculo_epoca.completar_planas(self.conn, crs.authid() or crs.toWkt(), self._proyectores_epoca())
+                self.conn.commit()
+        except Exception as e:
+            self.log_importar.appendPlainText(self.t("log_epoca_registro_error", error=e))
 
     def _render_epoca_cells(self, row, fila):
         """Columnas "sin corrección de época" de la previsualización."""
@@ -9284,6 +9553,7 @@ class GNSSeismicController(QWidget):
                     self.conn, "POSTPLOT", db_schema.POSTPLOT_COLUMNS, rows,
                 )
                 n = len(ids_insertados)
+                self._registrar_epoca_subida(filas, ids_insertados)
                 lote["ids"].extend(ids_insertados)
                 lote["keys"].extend((f["origen"], f["archivo_path"], f["line_no"]) for f in filas)
                 total_insertadas += n
@@ -10020,6 +10290,11 @@ class GNSSeismicController(QWidget):
         self._reg(accion_sin_datum, "tip_btn_recalcular_sin_datum", kind="tooltip")
         accion_sin_datum.triggered.connect(self.recalcular_sin_datum_bd)
         menu_consultas.addAction(accion_sin_datum)
+        # v2.90.0: puntos RTX (época actual) -> POSGAR 2007 (ver `recalculo_epoca.py`).
+        accion_rtx = self._reg(QAction(menu_consultas), "btn_rtx_posgar07")
+        self._reg(accion_rtx, "tip_btn_rtx_posgar07", kind="tooltip")
+        accion_rtx.triggered.connect(self.rtx_a_posgar07_bd)
+        menu_consultas.addAction(accion_rtx)
         self.btn_mas_consultas.setMenu(menu_consultas)
         fila_preset.addWidget(self.btn_mas_consultas)
         col_sql.addLayout(fila_preset)

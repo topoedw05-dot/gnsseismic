@@ -2102,6 +2102,123 @@ TR = {
         "es": "Esta herramienta necesita pyproj, que no está disponible en el Python de este QGIS.",
         "en": "This tool needs pyproj, which is not available in this QGIS's Python.",
     },
+    # -- Base de Datos: puntos RTX (época actual) -> POSGAR 2007 (v2.90.0)
+    "btn_rtx_posgar07": {
+        "es": "Llevar puntos RTX (época actual) a POSGAR 2007...",
+        "en": "Bring RTX points (current epoch) to POSGAR 2007...",
+    },
+    "tip_btn_rtx_posgar07": {
+        "es": (
+            "Pasa la lat/lon de POSTPLOT de su época de observación (RTX: ITRF2020 en la fecha de medición) a POSGAR 2007, época 2006.632, con el modelo VEL-Ar "
+            "v2.0 del IGN (incluye Maule e Illapel) o con VEMOS, y corre Este/Norte y los Offset lo mismo. Trabaja sobre las filas de la consulta actual o todo POSTPLOT. "
+            "Primero muestra una previsualización; escribe recién al confirmar, con copia de seguridad de la base."
+        ),
+        "en": (
+            "Moves the POSTPLOT lat/lon from its observation epoch (RTX: ITRF2020 at survey date) to POSGAR 2007, epoch 2006.632, with IGN's VEL-Ar v2.0 model "
+            "(includes Maule and Illapel) or VEMOS, and shifts Easting/Northing and Offsets by the same amount. Works on the rows of the current query or the whole "
+            "POSTPLOT. Shows a preview first; writes only after you confirm, with a backup of the database."
+        ),
+    },
+    "dlg_rtx_posgar07_title": {"es": "Llevar puntos RTX a POSGAR 2007 (época 2006.632)", "en": "Bring RTX points to POSGAR 2007 (epoch 2006.632)"},
+    "lbl_rtx_intro": {
+        "es": (
+            "Cada punto se lleva de su época de observación a 2006.632 con el modelo elegido (VEL-Ar v2.0 del IGN, recomendado en Argentina, o VEMOS) "
+            "y queda en POSGAR 2007. La época sale de Julian_Date_Local "
+            "o Survey_Time (GMT/local). Este/Norte se corre lo mismo que se movió el punto, en el CRS del registro (Local_System) o en el de trabajo ({crs}). La "
+            "altura no cambia. Todavía no se escribió nada."
+        ),
+        "en": (
+            "Each point is moved from its observation epoch to 2006.632 with the chosen model (IGN's VEL-Ar v2.0, recommended in Argentina, or VEMOS) and ends up in POSGAR 2007. The epoch comes from "
+            "Julian_Date_Local or Survey_Time (GMT/local). Easting/Northing is shifted by the same amount the point moved, in the record's CRS (Local_System) or "
+            "the working CRS ({crs}). Height does not change. Nothing has been written yet."
+        ),
+    },
+    "lbl_rtx_alcance": {"es": "Puntos:", "en": "Points:"},
+    "lbl_rtx_aviso_vemos": {
+        "es": (
+            "VEMOS es un modelo de velocidad lineal: no incluye los saltos de los sismos de Maule (2010) e Illapel (2015). "
+            "En el centro-oeste argentino (Mendoza, Neuquén, San Juan...) corresponde VEL-Ar. El resultado queda en el "
+            "marco del modelo (ITRF) en 2006.632, muy cercano a POSGAR 2007."
+        ),
+        "en": (
+            "VEMOS is a linear velocity model: it does not include the Maule (2010) and Illapel (2015) earthquake jumps. "
+            "In central-western Argentina (Mendoza, Neuquén, San Juan...) VEL-Ar is the right one. The result is in the "
+            "model's frame (ITRF) at 2006.632, very close to POSGAR 2007."
+        ),
+    },
+    "lbl_rtx_aviso_zona": {
+        "es": "⚠ {n} puntos están en la zona de los sismos de Maule/Illapel y el intervalo cruza el sismo: con {modelo} no son confiables, usá VEL-Ar.",
+        "en": "⚠ {n} points are in the Maule/Illapel earthquake zone and the interval spans the earthquake: with {modelo} they are not reliable, use VEL-Ar.",
+    },
+    "lbl_rtx_aviso_vigencia": {
+        "es": "⚠ {n} puntos tienen una época de observación fuera del periodo de {modelo} ({ini}-{fin}).",
+        "en": "⚠ {n} points have an observation epoch outside the {modelo} period ({ini}-{fin}).",
+    },
+    "lbl_rtx_aviso_parcial": {
+        "es": "{n} puntos se interpolaron con menos de 4 nodos del modelo (borde de la cobertura).",
+        "en": "{n} points were interpolated with fewer than 4 model nodes (edge of coverage).",
+    },
+    "rtx_alcance_consulta": {"es": "Sólo las filas de la consulta actual (POSTPLOT)", "en": "Only the rows of the current query (POSTPLOT)"},
+    "rtx_alcance_todo": {"es": "Todo POSTPLOT", "en": "The whole POSTPLOT"},
+    "lbl_rtx_sin_consulta": {
+        "es": (
+            "Para corregir sólo algunos puntos (p. ej. los de un archivo RTX), armá en la consola una consulta de POSTPLOT que los filtre (Download_File, fecha, "
+            "Surveyor...) antes de abrir esta herramienta."
+        ),
+        "en": "To correct only some points (e.g. those of an RTX file), build a POSTPLOT query in the console that filters them (Download_File, date, Surveyor...) before opening this tool.",
+    },
+    "chk_rtx_sin_fecha": {"es": "Puntos sin fecha: usar esta época de observación", "en": "Points without a date: use this observation epoch"},
+    "chk_rtx_offsets": {"es": "Correr también los Offset respecto al preplot (North/East/Range/Bearing/Inline/Crossline)", "en": "Also shift the Offsets to the preplot (North/East/Range/Bearing/Inline/Crossline)"},
+    "col_rtx_revisados": {"es": "Revisados", "en": "Checked"},
+    "col_rtx_corregir": {"es": "Se corrigen", "en": "Corrected"},
+    "col_rtx_ya": {"es": "Ya en POSGAR07", "en": "Already POSGAR07"},
+    "col_rtx_sin_fecha": {"es": "Sin fecha", "en": "No date"},
+    "col_rtx_fuera": {"es": "Fuera del modelo", "en": "Outside model"},
+    "col_rtx_sin_crs": {"es": "Sin CRS", "en": "No CRS"},
+    "col_rtx_epocas": {"es": "Épocas de observación", "en": "Observation epochs"},
+    "col_rtx_punto": {"es": "Punto", "en": "Point"},
+    "col_rtx_epoca": {"es": "Época obs.", "en": "Obs. epoch"},
+    "col_rtx_origen": {"es": "Época tomada de", "en": "Epoch from"},
+    "col_rtx_de": {"es": "ΔEste (m)", "en": "ΔEasting (m)"},
+    "col_rtx_dn": {"es": "ΔNorte (m)", "en": "ΔNorthing (m)"},
+    "col_rtx_desplaz": {"es": "Desplazamiento (m)", "en": "Shift (m)"},
+    "rtx_origen_fecha": {"es": "fecha del punto", "en": "point date"},
+    "rtx_origen_registro": {"es": "corrección anterior", "en": "previous correction"},
+    "rtx_origen_manual": {"es": "indicada", "en": "entered"},
+    "lbl_rtx_nota": {
+        "es": (
+            "Se van a corregir {n} puntos ({off} con Offset). \"Ya en POSGAR07\": puntos ya llevados a 2006.632 por esta herramienta o al importar con "
+            "\"Corrección de época\" (quedan anotados en la tabla EpochCorrections), así no se corrigen dos veces. Ojo: los importados con la corrección de época "
+            "ANTES de la v2.90.0 no quedaron anotados -- dejalos fuera de la consulta. Antes de escribir se hace una copia de seguridad de la base junto al "
+            "archivo original."
+        ),
+        "en": (
+            "{n} points will be corrected ({off} with Offsets). \"Already POSGAR07\": points already moved to 2006.632 by this tool or on import with \"Epoch "
+            "correction\" (they are logged in the EpochCorrections table), so they are not corrected twice. Note: points imported with epoch correction BEFORE "
+            "v2.90.0 were not logged -- leave them out of the query. A backup of the database is made next to the original file before writing."
+        ),
+    },
+    "lbl_rtx_nota_comparacion": {
+        "es": "{n} filas de COMPARACION son de estos puntos: volvé a generar la comparación después.",
+        "en": "{n} COMPARACION rows belong to these points: regenerate the comparison afterwards.",
+    },
+    "lbl_rtx_nota_muestra": {"es": "(La lista muestra los primeros {n}.)", "en": "(The list shows the first {n}.)"},
+    "err_rtx_posgar07": {
+        "es": "No se pudo llevar a POSGAR 2007: {error}\n\nNo se escribió nada en la base.",
+        "en": "Could not bring to POSGAR 2007: {error}\n\nNothing was written to the database.",
+    },
+    "msg_rtx_posgar07_ok": {
+        "es": "Se llevaron {n} de {previstos} puntos a POSGAR 2007 (época 2006.632).\n\nCopia de seguridad de la base anterior:\n{respaldo}",
+        "en": "{n} of {previstos} points were brought to POSGAR 2007 (epoch 2006.632).\n\nBackup of the previous database:\n{respaldo}",
+    },
+    "msg_rtx_comparacion": {
+        "es": "\n\n{n} filas de COMPARACION son de estos puntos: volvé a generar la comparación.",
+        "en": "\n\n{n} COMPARACION rows belong to these points: regenerate the comparison.",
+    },
+    "log_epoca_registro_error": {
+        "es": "Aviso: no se pudo anotar la corrección de época en EpochCorrections ({error}). Los puntos se subieron igual.",
+        "en": "Warning: the epoch correction could not be logged in EpochCorrections ({error}). The points were uploaded anyway.",
+    },
     "tip_proyectar_sin_datum": {
         "es": (
             "Activada (por defecto): el Este/Norte se calcula aplicando <b>sólo la proyección</b> "
@@ -3239,6 +3356,10 @@ TR = {
     "lbl_query_preset": {"es": "Consulta de ejemplo:", "en": "Example query:"},
     "preset_custom": {"es": "Personalizada", "en": "Custom"},
     "preset_postplot_all": {"es": "POSTPLOT (todos)", "en": "POSTPLOT (all)"},
+    "preset_epoch_corrections": {
+        "es": "Corrección de época: antes / después (Este/Norte)",
+        "en": "Epoch correction: before / after (Easting/Northing)",
+    },
     "preset_preplot_all": {"es": "PREPLOT (todos)", "en": "PREPLOT (all)"},
     "preset_postplot_by_type": {
         "es": "POSTPLOT por tipo (Descriptor)",

@@ -3387,6 +3387,217 @@ SAMPLE_QLD_BYTES = bytes.fromhex(
 )
 
 
+@unittest.skipIf(pyproj is None, "pyproj no disponible")
+class TestRecalculoEpoca(unittest.TestCase):
+    """v2.90.0: "Llevar puntos RTX (época actual) a POSGAR 2007"
+    (`recalculo_epoca.py`): VEL-Ar de la época del punto a 2006.632, Este/Norte y
+    Offset corridos lo mismo, registro en EpochCorrections sin doble corrección."""
+
+    LAT, LON = -38.95, -68.06  # Neuquén
+
+    @classmethod
+    def setUpClass(cls):
+        import recalculo_epoca as rep
+        cls.rep = rep
+        cls.modelo = velar_ar.ModeloVelAr.desde_carpeta(os.path.join(os.path.dirname(os.path.abspath(__file__)), "velar_data"))
+        cls.tr = pyproj.Transformer.from_crs(4326, 5344, always_xy=True)
+
+    def setUp(self):
+        self.conn = sqlite3.connect(":memory:")
+        for sql in db_schema.ALL_TABLES_SQL:
+            self.conn.execute(sql)
+        e, n = self.tr.transform(self.LON, self.LAT)
+        ins = ("INSERT INTO POSTPLOT (Station_Text, WGS84_Latitude, WGS84_Longitude, WGS84_Height, Local_Easting, "
+               "Local_Northing, Local_System, Julian_Date_Local, Survey_Time_GMT, Offset_North, Offset_East, "
+               "Inline_Azimuth, Download_File) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)")
+        self.conn.execute(ins, ("1001", self.LAT, self.LON, 300.0, e, n, "EPSG:5344", 2025150, None, 0.10, -0.05, 90.0, "rtx.dc"))
+        self.conn.execute(ins, ("1002", self.LAT + 0.01, self.LON, 0.0, None, None, None, None,
+                                "2024-03-01T12:00:00.5Z", None, None, None, "rtx.dc"))
+        self.conn.execute(ins, ("1003", self.LAT, self.LON + 0.01, 0.0, None, None, None, None, None, None, None, None, "otro.dc"))
+        self.conn.execute(ins, ("1004", 10.0, -74.0, 0.0, None, None, None, 2025150, None, None, None, None, "otro.dc"))
+        self.conn.execute("INSERT INTO COMPARACION (Station_Text) VALUES ('1001')")
+        self.conn.commit()
+
+    def tearDown(self):
+        self.conn.close()
+
+    def _plan(self, **kw):
+        return self.rep.planificar(self.conn, self.modelo, crs_trabajo="EPSG:5344", **kw)
+
+    def test_epoca_de_registro(self):
+        e = self.rep.epoca_de_registro(2025150, None, None)
+        self.assertAlmostEqual(e, 2025 + 149.5 / 365, places=6)
+        self.assertAlmostEqual(self.rep.epoca_de_registro(None, "2024-03-01T12:00:00.5Z", None), 2024 + 60.5 / 366, places=6)
+        self.assertAlmostEqual(self.rep.epoca_de_registro("", None, "03/01/2024 08:00:00"), 2024 + 60.5 / 366, places=6)
+        self.assertIsNone(self.rep.epoca_de_registro(None, None, "ayer"))
+
+    def test_plan_no_escribe_y_resume(self):
+        plan = self._plan()
+        r = plan.resumen
+        self.assertEqual((r.revisados, r.corregir), (4, 2))
+        self.assertEqual(r.omitidos_por(self.rep.SIN_FECHA), 1)
+        self.assertEqual(r.omitidos_por(self.rep.FUERA_COBERTURA), 1)
+        self.assertEqual((r.offsets, r.comparacion), (1, 1))
+        self.assertGreater(r.medio_m, 0.2)
+        self.assertLess(r.maximo_m, 1.0)
+        # nada escrito
+        lat = self.conn.execute("SELECT WGS84_Latitude FROM POSTPLOT WHERE Station_Text='1001'").fetchone()[0]
+        self.assertEqual(lat, self.LAT)
+
+    def test_coincide_con_velar_y_este_norte_coherente(self):
+        plan = self._plan()
+        c = next(x for x in plan.cambios if x.station == "1001")
+        t = self.rep.epoca_de_registro(2025150, None, None)
+        esperado = velar_ar.cambiar_epoca(self.modelo, self.LAT, self.LON, 300.0, t, velar_ar.EPOCA_POSGAR07)
+        self.assertAlmostEqual(c.nuevos["WGS84_Latitude"], esperado.lat_p07, places=10)
+        self.assertAlmostEqual(c.nuevos["WGS84_Longitude"], esperado.lon_p07, places=10)
+        e2, n2 = self.tr.transform(esperado.lon_p07, esperado.lat_p07)
+        self.assertAlmostEqual(c.nuevos["Local_Easting"], e2, places=4)
+        self.assertAlmostEqual(c.nuevos["Local_Northing"], n2, places=4)
+        self.assertAlmostEqual(c.nuevos["Offset_North"], 0.10 + c.d_norte, places=9)
+        self.assertAlmostEqual(c.nuevos["Offset_East"], -0.05 + c.d_este, places=9)
+        self.assertAlmostEqual(c.nuevos["Offset_Inline"], c.nuevos["Offset_East"], places=9)  # azimut 90
+        self.assertAlmostEqual(c.nuevos["Offset_Range"], math.hypot(c.nuevos["Offset_North"], c.nuevos["Offset_East"]), places=9)
+
+    def test_alcance_por_consulta(self):
+        _t, ids_sql, motivo = db_schema.update_scope_from_query("SELECT * FROM POSTPLOT WHERE Download_File = 'rtx.dc'")
+        self.assertIsNone(motivo)
+        plan = self._plan(ids_sql=ids_sql)
+        self.assertEqual((plan.resumen.revisados, plan.resumen.corregir), (2, 2))
+
+    def test_epoca_para_puntos_sin_fecha(self):
+        plan = self._plan(epoca_sin_fecha=2025.5)
+        self.assertEqual(plan.resumen.corregir, 3)
+        self.assertEqual(plan.resumen.por_manual, 1)
+
+    def test_sin_offsets(self):
+        plan = self._plan(corregir_offsets=False)
+        c = next(x for x in plan.cambios if x.station == "1001")
+        self.assertNotIn("Offset_North", c.nuevos)
+        self.assertEqual(plan.resumen.offsets, 0)
+
+    def test_aplicar_registra_y_no_corrige_dos_veces(self):
+        plan = self._plan()
+        self.assertEqual(self.rep.aplicar(self.conn, plan), 2)
+        n_log = self.conn.execute("SELECT COUNT(*) FROM EpochCorrections").fetchone()[0]
+        self.assertEqual(n_log, 2)
+        otra = self._plan()
+        self.assertEqual(otra.resumen.corregir, 0)
+        self.assertEqual(otra.resumen.omitidos_por(self.rep.YA_POSGAR07), 2)
+
+    def test_editado_a_mano_despues_vuelve_a_su_fecha(self):
+        self.rep.aplicar(self.conn, self._plan())
+        # si alguien reemplaza la coordenada (re-medición), el registro ya no aplica
+        self.conn.execute("UPDATE POSTPLOT SET WGS84_Latitude = ? WHERE Station_Text='1001'", (self.LAT,))
+        plan = self._plan()
+        self.assertEqual(plan.resumen.corregir, 1)
+        self.assertEqual(plan.cambios[0].origen_epoca, self.rep.ORIGEN_FECHA)
+
+    def test_importado_con_otra_epoca_parte_de_esa_epoca(self):
+        # Importado con VEMOS a 2018.0: la época de partida es 2018.0, no la fecha.
+        self.rep.registrar(self.conn, [{"Row_ID": 1, "Station_Text": "1001", "Epoch_From": 2025.4, "Epoch_To": 2018.0,
+                                        "Lat_Before": 0.0, "Lon_Before": 0.0, "Lat_After": self.LAT,
+                                        "Lon_After": self.LON, "Shift_m": 0.1}], modelo="VEMOS2022", fuente="Importar")
+        plan = self._plan()
+        c = next(x for x in plan.cambios if x.station == "1001")
+        self.assertEqual((c.epoca_obs, c.origen_epoca), (2018.0, self.rep.ORIGEN_REGISTRO))
+
+    def test_no_pisa_si_cambio_en_el_medio(self):
+        plan = self._plan()
+        self.conn.execute("UPDATE POSTPLOT SET WGS84_Latitude = WGS84_Latitude + 1e-6 WHERE Station_Text='1001'")
+        self.assertEqual(self.rep.aplicar(self.conn, plan), 1)
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM EpochCorrections").fetchone()[0], 1)
+
+    def test_sin_crs_no_corrige_media_fila(self):
+        self.conn.execute("UPDATE POSTPLOT SET Local_System = 'basura' WHERE Station_Text='1001'")
+        plan = self.rep.planificar(self.conn, self.modelo, crs_trabajo=None)
+        self.assertEqual(plan.resumen.omitidos_por(self.rep.SIN_CRS), 1)
+        self.assertFalse(any(c.station == "1001" for c in plan.cambios))
+
+    def test_modelo_vemos(self):
+        """v2.91.0: también con VEMOS (velocidad lineal); avisos de zona sísmica."""
+        grid = vemos.leer_vemos(os.path.join(os.path.dirname(os.path.abspath(__file__)), "vemos_data", "VEMOS2022.TXT"))
+        plan = self.rep.planificar(self.conn, grid, crs_trabajo="EPSG:5344", clave_modelo="VEMOS2022")
+        self.assertEqual(plan.modelo, "VEMOS2022")
+        self.assertEqual(plan.resumen.corregir, 3)  # VEMOS2022 cubre también el punto de Colombia
+        c = next(x for x in plan.cambios if x.station == "1001")
+        t = self.rep.epoca_de_registro(2025150, None, None)
+        esperado = vemos.cambiar_epoca(grid, self.LAT, self.LON, 300.0, t, velar_ar.EPOCA_POSGAR07)
+        self.assertAlmostEqual(c.nuevos["WGS84_Latitude"], esperado.lat, places=10)
+        self.assertAlmostEqual(c.nuevos["WGS84_Longitude"], esperado.lon, places=10)
+        self.assertEqual(plan.resumen.aviso_zona_sismica, 2)  # los dos de Neuquén cruzan Maule
+        self.assertGreaterEqual(plan.resumen.aviso_vigencia, 2)  # 2024-2025 fuera de 2017.1-2022.0
+        self.rep.aplicar(self.conn, plan)
+        modelos = {m for (m,) in self.conn.execute("SELECT Model FROM EpochCorrections")}
+        self.assertEqual(modelos, {"VEMOS2022"})
+        self.assertEqual(self.rep.planificar(self.conn, self.modelo, crs_trabajo="EPSG:5344").resumen.corregir, 0)
+
+    def test_planas_antes_despues_en_registro(self):
+        """v2.92.0: EpochCorrections guarda Este/Norte antes y después."""
+        self.rep.aplicar(self.conn, self._plan())
+        e0, n0 = self.tr.transform(self.LON, self.LAT)
+        fila = self.conn.execute(
+            "SELECT Easting_Before, Northing_Before, Easting_After, Northing_After, Grid_System FROM EpochCorrections "
+            "WHERE Station_Text='1001'").fetchone()
+        self.assertAlmostEqual(fila[0], e0, places=6)   # el Local_Easting que tenía
+        self.assertAlmostEqual(fila[1], n0, places=6)
+        ea, na = self.conn.execute("SELECT Local_Easting, Local_Northing FROM POSTPLOT WHERE Station_Text='1001'").fetchone()
+        self.assertAlmostEqual(fila[2], ea, places=6)   # el que quedó en POSTPLOT
+        self.assertAlmostEqual(fila[3], na, places=6)
+        self.assertEqual(fila[4], "EPSG:5344")
+        # sin Local_Easting: proyecta con el CRS de trabajo, sin datum
+        f2 = self.conn.execute("SELECT Easting_Before, Grid_System FROM EpochCorrections WHERE Station_Text='1002'").fetchone()
+        crs = pyproj.CRS.from_user_input("EPSG:5344")
+        x, _y = pyproj.Transformer.from_crs(crs.geodetic_crs, crs, always_xy=True).transform(self.LON, self.LAT + 0.01)
+        self.assertAlmostEqual(f2[0], x, places=6)
+        self.assertEqual(f2[1], "EPSG:5344")
+
+    def test_completar_planas_tabla_vieja(self):
+        """Una EpochCorrections de la v2.90/2.91 (sin columnas planas) se migra y
+        se completa igual que lo habría anotado la herramienta."""
+        plan = self._plan()
+        esperado = {c.station: c.log for c in plan.cambios}
+        self.conn.execute("""CREATE TABLE EpochCorrections (Log_ID INTEGER PRIMARY KEY, Table_Name TEXT, Row_ID INTEGER,
+            Station_Text TEXT, Model TEXT, Epoch_From DOUBLE, Epoch_To DOUBLE, Lat_Before DOUBLE, Lon_Before DOUBLE,
+            Lat_After DOUBLE, Lon_After DOUBLE, Shift_m DOUBLE, Applied_At DATETIME, Source TEXT)""")
+        self.rep.aplicar(self.conn, plan)
+        self.conn.execute("UPDATE EpochCorrections SET Easting_Before = NULL, Northing_Before = NULL, "
+                          "Easting_After = NULL, Northing_After = NULL, Grid_System = NULL")
+        self.assertEqual(self.rep.completar_planas(self.conn, "EPSG:5344"), 2)
+        for est in ("1001", "1002"):
+            fila = self.conn.execute("SELECT Easting_Before, Northing_Before, Easting_After, Northing_After "
+                                     "FROM EpochCorrections WHERE Station_Text=?", (est,)).fetchone()
+            for k, v in zip(("Easting_Before", "Northing_Before", "Easting_After", "Northing_After"), fila):
+                self.assertAlmostEqual(v, esperado[est][k], places=4, msg=(est, k))
+        self.assertEqual(self.rep.completar_planas(self.conn, "EPSG:5344"), 0)
+
+    def test_respaldo_con_motivo(self):
+        import recalculo_datum as rd
+        tmp = tempfile.mkdtemp()
+        try:
+            ruta = rd.respaldar(self.conn, os.path.join(tmp, "proy.sqlite"), motivo="posgar07")
+            self.assertIn("_respaldo_posgar07_", os.path.basename(ruta))
+            self.assertTrue(os.path.exists(ruta))
+        finally:
+            import shutil
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    def test_claves_i18n(self):
+        for k in ("btn_rtx_posgar07", "tip_btn_rtx_posgar07", "dlg_rtx_posgar07_title", "lbl_rtx_intro", "lbl_rtx_alcance",
+                  "rtx_alcance_consulta", "rtx_alcance_todo", "lbl_rtx_sin_consulta", "chk_rtx_sin_fecha", "chk_rtx_offsets",
+                  "col_rtx_revisados", "col_rtx_corregir", "col_rtx_ya", "col_rtx_sin_fecha", "col_rtx_fuera",
+                  "col_rtx_sin_crs", "col_rtx_epocas", "col_rtx_punto", "col_rtx_epoca", "col_rtx_origen", "col_rtx_de",
+                  "col_rtx_dn", "col_rtx_desplaz", "rtx_origen_fecha", "rtx_origen_registro", "rtx_origen_manual",
+                  "lbl_rtx_nota", "lbl_rtx_nota_comparacion", "lbl_rtx_nota_muestra", "err_rtx_posgar07",
+                  "msg_rtx_posgar07_ok", "msg_rtx_comparacion", "log_epoca_registro_error", "lbl_rtx_aviso_vemos",
+                  "lbl_rtx_aviso_zona", "lbl_rtx_aviso_vigencia", "lbl_rtx_aviso_parcial"):
+            self.assertIn(k, i18n.TR, k)
+            self.assertTrue(i18n.TR[k].get("es") and i18n.TR[k].get("en"), k)
+        for lang in ("es", "en"):
+            self.assertIn("17", i18n.t(lang, "msg_rtx_posgar07_ok", n=17, previstos=18, respaldo="x"))
+            self.assertIn("4", i18n.t(lang, "lbl_rtx_nota", n=4, off=2))
+
+
 class TestQldReader(unittest.TestCase):
     def test_looks_like_qld_checks_magic_bytes(self):
         with tempfile.NamedTemporaryFile(suffix=".qld", delete=False) as f:
