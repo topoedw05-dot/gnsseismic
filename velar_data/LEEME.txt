@@ -16,9 +16,9 @@ cambios de valores; sólo se normalizaron los fines de línea (CRLF -> LF).
 Referencia: Manual VEL-Ar v2.0, IGN Argentina. Calculadora oficial en
 https://www.ign.gob.ar (Geodesia > VEL-Ar). Error típico del modelo: ~5 cm.
 
-El cálculo del plugin (velar_ar.py) es una reimplementación en Python puro
-validada contra el programa oficial (diferencias < 1,5 cm en el territorio
-continental argentino). Para trabajos que exijan el resultado oficial, confirme
+El cálculo del plugin (velar_ar.py) es una reimplementación en Python puro que
+desde la v2.98.0 sigue el programa publicado por el IGN (velar.py) y coincide
+con su calculadora en línea a menos de 0,2 mm en 36 comparaciones. Para trabajos que exijan el resultado oficial, confirme
 con la calculadora del IGN.
 
 FUENTE: Instituto Geográfico Nacional de la República Argentina

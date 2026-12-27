@@ -122,7 +122,10 @@ los saltos y la relajación de los terremotos de Maule (2010) e Illapel
 (2015); con época destino 2006.632 el resultado es POSGAR07. Sus grillas
 vienen en `velar_data/` (ver `velar_data/LEEME.txt`: origen, cita y nota de
 licencia). En el centro-oeste argentino VEMOS no es válido si el intervalo
-cruza un terremoto, y el plugin lo avisa.
+cruza un terremoto, y el plugin lo avisa. Desde la v2.98.0 el cálculo
+sigue el programa publicado por el IGN y da lo mismo que su calculadora en
+línea (menos de 0.2 mm en 36 comparaciones), incluido el ajuste de ~1 cm de
+la altura al pasar a POSGAR07.
 
 ### 3. Preplot Sísmico
 

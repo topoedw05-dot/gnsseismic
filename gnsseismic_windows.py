@@ -4038,10 +4038,9 @@ class GNSSeismicController(QWidget):
         modelo_def = next((m for k, _c, _ep, m in self._DESTINOS_EPOCA if k == k_def), None)
         if modelo_def:
             cb_modelo.setCurrentIndex(max(0, cb_modelo.findData(modelo_def)))
-        aviso_modelo = QLabel(self.t("lbl_rtx_aviso_vemos"))
+        aviso_modelo = QLabel(self.t("lbl_rtx_fuente_ign"))
         aviso_modelo.setWordWrap(True)
         aviso_modelo.setStyleSheet(ESTILO_ROTULO_TENUE)
-        aviso_modelo.setVisible(False)
         v.addWidget(aviso_modelo)
 
         fila_alc = QHBoxLayout()
@@ -4083,7 +4082,8 @@ class GNSSeismicController(QWidget):
         tbl_res.setMaximumHeight(70)
         v.addWidget(tbl_res)
 
-        claves_det = ("col_rtx_punto", "col_rtx_epoca", "col_rtx_origen", "col_rtx_de", "col_rtx_dn", "col_rtx_desplaz")
+        claves_det = ("col_rtx_punto", "col_rtx_epoca", "col_rtx_origen", "col_rtx_de", "col_rtx_dn", "col_rtx_desplaz",
+                      "col_rtx_dh")
         tbl_det = QTableWidget(0, len(claves_det))
         tbl_det.setHorizontalHeaderLabels([self.t(k) for k in claves_det])
         tbl_det.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
@@ -4143,7 +4143,7 @@ class GNSSeismicController(QWidget):
                 cb_modelo.blockSignals(False)
                 return
             estado["clave"] = clave
-            aviso_modelo.setVisible(clave != CLAVE_VELAR)
+            aviso_modelo.setText(self.t("lbl_rtx_fuente_ign" if clave == CLAVE_VELAR else "lbl_rtx_aviso_vemos"))
             try:
                 pl = recalculo_epoca.planificar(
                     self.conn, modelo, ids_sql=ids, crs_trabajo=crs_id,
@@ -4171,7 +4171,7 @@ class GNSSeismicController(QWidget):
             for fila, c in enumerate(muestra):
                 textos = (str(c.station or ""), f"{c.epoca_obs:.3f}", textos_origen.get(c.origen_epoca, ""),
                           self._texto_metros(c.d_este), self._texto_metros(c.d_norte),
-                          self._texto_metros(c.desplazamiento_m))
+                          self._texto_metros(c.desplazamiento_m), self._texto_metros(c.d_altura))
                 for col, txt in enumerate(textos):
                     tbl_det.setItem(fila, col, QTableWidgetItem(txt))
             texto = self.t("lbl_rtx_nota", n=pl.n_escrituras, off=r.offsets,
@@ -6218,12 +6218,24 @@ class GNSSeismicController(QWidget):
             else:
                 f["lat"], f["lon"] = r.lat, r.lon
             f["epoca_obs"] = t_obs
-            f["epoca_desplaz_m"] = r.desplazamiento_m
+            # El corrimiento total, igual que en Base de Datos (con VEL-Ar incluye
+            # el paso POSGAR07b -> POSGAR07).
+            f["epoca_desplaz_m"] = velar_ar.distancia_horizontal(
+                f["lat_sin_epoca"], f["lon_sin_epoca"], f["lat"], f["lon"],
+            )
+            # v2.98.0: ese paso también mueve la altura ~1 cm, como en la
+            # calculadora del IGN. Un 0.0 exacto es "sin altura" (puntos KI).
+            if es_velar and getattr(r, "h_p07", None) is not None and f.get("altura_wgs84"):
+                dh = r.h_p07 - f["altura_wgs84"]
+                for clave_h in ("altura_wgs84", "local_h", "altura_antena_cruda"):
+                    if f.get(clave_h) is not None:
+                        f[clave_h] += dh
+                f["epoca_dh"] = dh
             f["epoca_corregida"] = True
             f["epoca_destino"] = t_ref
             f["epoca_modelo"] = nombre
             n_ok += 1
-            desplazamientos.append(r.desplazamiento_m)
+            desplazamientos.append(f["epoca_desplaz_m"])
             if es_velar:
                 continue
             if r.n_nodos < 4:
@@ -6279,6 +6291,9 @@ class GNSSeismicController(QWidget):
                     "Row_ID": rid, "Station_Text": f.get("nombre"), "Epoch_From": f["epoca_obs"],
                     "Epoch_To": f["epoca_destino"], "Lat_Before": f["lat_sin_epoca"], "Lon_Before": f["lon_sin_epoca"],
                     "Lat_After": f["lat"], "Lon_After": f["lon"], "Shift_m": f.get("epoca_desplaz_m"),
+                    # La altura se toma al subir: el usuario pudo cambiar la altura de antena.
+                    "Height_Before": f["altura_wgs84"] - f["epoca_dh"] if f.get("epoca_dh") is not None else None,
+                    "Height_After": f["altura_wgs84"] if f.get("epoca_dh") is not None else None,
                 })
             for modelo, entradas in por_modelo.items():
                 recalculo_epoca.registrar(self.conn, entradas, modelo=modelo, fuente="Importar")
@@ -9491,6 +9506,7 @@ class GNSSeismicController(QWidget):
         total_insertadas = 0
         puntos_para_capa = []  # (nombre, lat, lon, altura, tipo)
         lote = {"ids": [], "keys": [], "layer_id": None}
+        crs_subida, crs_latlon_subida = self._working_crs(), self._crs_latlon()
 
         for (origen, archivo_path), filas in por_archivo.items():
             archivo_obj = _archivo_by_origen.get(origen, {}).get(archivo_path)
@@ -9527,7 +9543,16 @@ class GNSSeismicController(QWidget):
                         offset_inline = offset_east * u_e + offset_north * u_n
                         offset_crossline = offset_east * u_n - offset_north * u_e
                         inline_azimuth = az
+                # v2.98.0: también se guarda el Este/Norte (antes quedaba vacío en
+                # POSTPLOT), el mismo que muestra la previsualización.
+                este = norte = sistema = None
+                if crs_subida.isValid() and not crs_subida.isGeographic() and crs_subida.authid():
+                    este, norte = _transform_xy(f["lon"], f["lat"], crs_latlon_subida, crs_subida, self.project)
+                    sistema = crs_subida.authid()
                 rows.append({
+                    "Local_Easting": este,
+                    "Local_Northing": norte,
+                    "Local_System": sistema,
                     "Station_Text": f["nombre"],
                     "Station_Value": punto_nombre.station_value_numerico(f["nombre"]),
                     "Track": int(f["track"]) if f["track"] else None,

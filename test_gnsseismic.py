@@ -14,6 +14,7 @@ import sqlite3
 import struct
 import tempfile
 import unittest
+from datetime import date
 
 import db_schema
 import csv_matcher
@@ -3459,6 +3460,31 @@ class TestRecalculoEpoca(unittest.TestCase):
         lat = self.conn.execute("SELECT WGS84_Latitude FROM POSTPLOT WHERE Station_Text='1001'").fetchone()[0]
         self.assertEqual(lat, self.LAT)
 
+    def test_altura_se_corre_como_en_la_calculadora_del_ign(self):
+        # v2.98.0: WGS84_Height, Local_Height y Offset_Height suben ~12 mm; un
+        # punto sin altura (0.0) queda igual, y otra época destino no la toca.
+        self.conn.execute("UPDATE POSTPLOT SET Local_Height = 280.0, Offset_Height = 0.5 WHERE Station_Text='1001'")
+        self.conn.commit()
+        plan = self._plan()
+        c = next(x for x in plan.cambios if x.station == "1001")
+        self.assertAlmostEqual(c.d_altura, 0.012, delta=0.002)
+        self.assertEqual(self.rep.aplicar(self.conn, plan), 2)
+        h, lh, oh = self.conn.execute(
+            "SELECT WGS84_Height, Local_Height, Offset_Height FROM POSTPLOT WHERE Station_Text='1001'").fetchone()
+        self.assertAlmostEqual(h, 300.0 + c.d_altura, places=6)
+        self.assertAlmostEqual(lh, 280.0 + c.d_altura, places=6)
+        self.assertAlmostEqual(oh, 0.5 + c.d_altura, places=6)
+        self.assertEqual(self.conn.execute("SELECT WGS84_Height FROM POSTPLOT WHERE Station_Text='1002'").fetchone()[0], 0.0)
+        antes, despues = self.conn.execute(
+            "SELECT Height_Before, Height_After FROM EpochCorrections WHERE Station_Text='1001'").fetchone()
+        self.assertAlmostEqual(antes, 300.0, places=6)
+        self.assertAlmostEqual(despues, h, places=6)
+
+    def test_altura_no_cambia_con_otra_epoca_destino(self):
+        c = next(x for x in self._plan(epoca_destino=2018.0).cambios if x.station == "1001")
+        self.assertIsNone(c.d_altura)
+        self.assertNotIn("WGS84_Height", c.nuevos)
+
     def test_coincide_con_velar_y_este_norte_coherente(self):
         plan = self._plan()
         c = next(x for x in plan.cambios if x.station == "1001")
@@ -4542,7 +4568,8 @@ class TestConcatenarLineaEstacion(unittest.TestCase):
 class TestVelAr(unittest.TestCase):
     """VEL-Ar v2.0 (IGN Argentina) con las grillas incluidas. Los valores de
     referencia salen del programa oficial `velar` (IGN, versión Linux) ejecutado
-    sobre las mismas entradas; la reproducción debe coincidir a ~1-2 cm."""
+    sobre las mismas entradas; desde la v2.98.0 la reproducción debe coincidir
+    a menos de 0.1 mm (antes, con otra interpolación, a ~1-2 cm)."""
 
     # (lat, lon, h), época inicial, época final, (lat, lon) oficial, (lat, lon) P07 oficial o None
     REF = [
@@ -4580,10 +4607,10 @@ class TestVelAr(unittest.TestCase):
         for (lat, lon, h), ti, tf, oficial, p07 in self.REF:
             r = velar_ar.cambiar_epoca(self.modelo, lat, lon, h, ti, tf)
             self.assertIsNotNone(r, (lat, lon))
-            self.assertLess(self._dist_m(r.lat, r.lon, *oficial), 0.02, (lat, lon, ti, tf))
+            self.assertLess(self._dist_m(r.lat, r.lon, *oficial), 1e-4, (lat, lon, ti, tf))
             if p07 is not None:
                 self.assertIsNotNone(r.lat_p07)
-                self.assertLess(self._dist_m(r.lat_p07, r.lon_p07, *p07), 0.02, (lat, lon, ti, tf))
+                self.assertLess(self._dist_m(r.lat_p07, r.lon_p07, *p07), 1e-4, (lat, lon, ti, tf))
             else:
                 self.assertIsNone(r.lat_p07)
 
@@ -4591,9 +4618,9 @@ class TestVelAr(unittest.TestCase):
         # Manual VEL-Ar v2.0: 2015.180 -> 2006.632, desplazamiento total N -0.0272 m, E 0.3322 m.
         r = velar_ar.cambiar_epoca(self.modelo, -33.97594582, -69.06060325, 50.351, 2015.180, 2006.632)
         self.assertIsNotNone(r)
-        self.assertLess(self._dist_m(r.lat, r.lon, -33.97594606504391, -69.06059965490816), 0.02)
-        self.assertLess(self._dist_m(r.lat_p07, r.lon_p07, -33.97594609609877, -69.06059964069073), 0.02)
-        self.assertAlmostEqual(r.desplazamiento_m, math.hypot(-0.0271809640557927, 0.3322279995126379), delta=0.02)
+        self.assertLess(self._dist_m(r.lat, r.lon, -33.97594606504391, -69.06059965490816), 1e-4)
+        self.assertLess(self._dist_m(r.lat_p07, r.lon_p07, -33.97594609609877, -69.06059964069073), 1e-4)
+        self.assertAlmostEqual(r.desplazamiento_m, math.hypot(-0.0271809640557927, 0.3322279995126379), delta=1e-6)
 
     def test_misma_epoca_no_mueve(self):
         r = velar_ar.cambiar_epoca(self.modelo, -33.5, -66.2, 500.0, 2020.0, 2020.0)
@@ -4627,6 +4654,101 @@ class TestVelAr(unittest.TestCase):
     def test_altura_no_cambia_en_posgar07b(self):
         r = velar_ar.cambiar_epoca(self.modelo, -34.6, -58.4, 25.0, 2022.0, 2015.0)
         self.assertAlmostEqual(r.h, 25.0, delta=1e-3)
+
+    def test_altura_cambia_un_centimetro_en_posgar07(self):
+        r = velar_ar.cambiar_epoca(self.modelo, -34.6, -58.4, 25.0, 2022.0, 2006.632)
+        self.assertAlmostEqual(r.h, 25.0, delta=1e-4)
+        self.assertAlmostEqual(r.h_p07 - 25.0, 0.012, delta=0.002)
+
+    def test_sin_nodos_que_rodeen_no_inventa_metros(self):
+        # Mar frente a Chile: el programa del IGN da un salto de ~14 m.
+        self.assertIsNone(velar_ar.cambiar_epoca(self.modelo, -29.84, -72.46, 0.0, 2026.6, 2006.632))
+
+    def test_plano_reproduce_un_plano(self):
+        g = velar_ar._Grilla([(-35.0, -65.0, 0.01, 0.02), (-35.0, -64.7, 0.01, 0.02),
+                              (-34.8, -65.0, 0.01, 0.02), (-34.8, -64.7, 0.01, 0.02)])
+        vn, ve = g.interpolar(-34.93, -64.81)
+        self.assertAlmostEqual(vn, 0.01, places=12)
+        self.assertAlmostEqual(ve, 0.02, places=12)
+        self.assertIsNone(g.interpolar(-34.0, -64.8, corte_km=13.5))
+
+
+class TestVelArCalculadoraIGN(unittest.TestCase):
+    """El plugin debe dar lo mismo que la calculadora VEL-Ar en línea del IGN
+    (ign.gob.ar, consultada el 27/12/2026; FUENTE: Instituto Geográfico Nacional
+    de la República Argentina): 12 puntos genéricos de Salta a Ushuaia y tres
+    fechas, X/Y/Z de entrada y X/Y/Z POSGAR07 que devolvió la página (redondeado
+    a 0.1 mm)."""
+
+    ENTRADA = [
+        (1855330.566, -4607532.280, -3988190.349),
+        (1812652.778, -4669268.839, -3936264.092),
+        (1814598.929, -4874968.555, -3680997.831),
+        (1936188.142, -5000417.641, -3443534.484),
+        (1992988.884, -5063816.212, -3316803.864),
+        (2224124.207, -4617950.594, -3783453.067),
+        (2372756.526, -4904641.137, -3305639.867),
+        (2412432.724, -5269210.071, -2657806.574),
+        (3177948.984, -4693811.035, -2914416.788),
+        (2755259.306, -4475692.359, -3601451.393),
+        (1702565.279, -4110356.188, -4554990.548),
+        (1362454.732, -3423697.554, -5188614.105),
+    ]
+    SALIDA = {
+        "15/06/2012": [
+            (1855330.6805, -4607532.1486, -3988190.4665),
+            (1812652.9545, -4669268.6715, -3936264.2285),
+            (1814599.4902, -4874968.2916, -3680997.9241),
+            (1936188.2274, -5000417.6064, -3443534.509),
+            (1992988.8726, -5063816.1983, -3316803.9153),
+            (2224124.2832, -4617950.5197, -3783453.1332),
+            (2372756.5494, -4904641.108, -3305639.9166),
+            (2412432.6868, -5269210.0633, -2657806.6519),
+            (3177948.9938, -4693811.0039, -2914416.8533),
+            (2755259.3238, -4475692.3166, -3601451.4532),
+            (1702565.2743, -4110356.1488, -4554990.6021),
+            (1362454.6702, -3423697.5223, -5188614.157),
+        ],
+        "15/06/2018": [
+            (1855330.7049, -4607532.0782, -3988190.536),
+            (1812652.9886, -4669268.5921, -3936264.3065),
+            (1814599.593, -4874968.1995, -3680997.9948),
+            (1936188.2401, -5000417.5512, -3443534.5815),
+            (1992988.9119, -5063816.1379, -3316803.9833),
+            (2224124.2977, -4617950.4662, -3783453.1895),
+            (2372756.5566, -4904641.0681, -3305639.9703),
+            (2412432.647, -5269210.0464, -2657806.7212),
+            (3177948.9936, -4693810.9656, -2914416.9148),
+            (2755259.321, -4475692.2744, -3601451.5075),
+            (1702565.2651, -4110356.1034, -4554990.6463),
+            (1362454.6026, -3423697.4863, -5188614.1983),
+        ],
+        "15/08/2026": [
+            (1855330.7101, -4607532.0081, -3988190.6141),
+            (1812652.9912, -4669268.5191, -3936264.3912),
+            (1814599.6078, -4874968.1271, -3680998.0828),
+            (1936188.1824, -5000417.5134, -3443534.6682),
+            (1992988.8538, -5063816.1023, -3316804.0721),
+            (2224124.2947, -4617950.4061, -3783453.2641),
+            (2372756.5372, -4904641.024, -3305640.0491),
+            (2412432.5881, -5269210.0237, -2657806.8189),
+            (3177948.9906, -4693810.9148, -2914416.9993),
+            (2755259.3048, -4475692.223, -3601451.5832),
+            (1702565.2526, -4110356.0414, -4554990.7065),
+            (1362454.5105, -3423697.4372, -5188614.2545),
+        ],
+    }
+
+    def test_las_36_salidas_coinciden_en_xyz(self):
+        carpeta = os.path.join(os.path.dirname(os.path.abspath(__file__)), "velar_data")
+        modelo = velar_ar.ModeloVelAr.desde_carpeta(carpeta)
+        for fecha, salidas in self.SALIDA.items():
+            dia, mes, anio = (int(p) for p in fecha.split("/"))
+            t = vemos.epoca_de_fecha(date(anio, mes, dia))
+            for xyz, oficial in zip(self.ENTRADA, salidas):
+                r = velar_ar.cambiar_epoca(modelo, *velar_ar.geocentrica_a_geodetica(*xyz), t, 2006.632)
+                mio = velar_ar.geodetica_a_geocentrica(r.lat_p07, r.lon_p07, r.h_p07)
+                self.assertLess(math.dist(mio, oficial), 0.0005, (fecha, xyz))
 
 
 class TestZonaSismicaMauleIllapel(unittest.TestCase):

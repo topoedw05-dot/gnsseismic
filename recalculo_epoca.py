@@ -23,8 +23,9 @@ tabla):
    omite).
 2. Con VEL-Ar v2.0 (IGN, `velar_ar.py`, por defecto) lleva WGS84_Latitude/
    Longitude de esa época a 2006.632 y entrega la coordenada POSGAR07 (la
-   oficial). La altura no cambia (el modelo es horizontal; la transformación
-   POSGAR07b -> POSGAR07 mueve la altura en milímetros). Desde la v2.91.0
+   oficial). Desde la v2.98.0 la altura (WGS84_Height, Local_Height y
+   Offset_Height) también se corre lo que la mueve el paso POSGAR07b ->
+   POSGAR07 (~1 cm), como hace la calculadora del IGN. Desde la v2.91.0
    también se puede elegir un modelo VEMOS (2022/2017/2015/2009, `vemos.py`):
    velocidad lineal, sin los saltos de Maule 2010 e Illapel 2015, así que en el
    centro-oeste argentino VEL-Ar es el que corresponde; se cuentan como avisos
@@ -99,13 +100,17 @@ CREATE TABLE IF NOT EXISTS [{TABLA_LOG}] (
     Northing_Before DOUBLE,
     Easting_After DOUBLE,
     Northing_After DOUBLE,
-    Grid_System TEXT
+    Grid_System TEXT,
+    Height_Before DOUBLE,
+    Height_After DOUBLE
 );
 """
 # Columnas agregadas en la v2.92.0 (coordenadas planas antes/después); las
 # tablas creadas por la v2.90/2.91 las reciben con ALTER TABLE.
 COLUMNAS_PLANAS = (("Easting_Before", "DOUBLE"), ("Northing_Before", "DOUBLE"), ("Easting_After", "DOUBLE"),
-                   ("Northing_After", "DOUBLE"), ("Grid_System", "TEXT"))
+                   ("Northing_After", "DOUBLE"), ("Grid_System", "TEXT"),
+                   # v2.98.0: altura elipsoidal antes/después
+                   ("Height_Before", "DOUBLE"), ("Height_After", "DOUBLE"))
 
 # Motivos por los que un registro no se corrige (claves de `Resumen.omitidos`).
 YA_EN_DESTINO = "ya_en_destino"   # su época de observación ya es la destino
@@ -133,6 +138,7 @@ class Cambio:
     desplazamiento_m: float          # horizontal, sobre el elipsoide
     d_este: Optional[float] = None   # corrimiento en el plano (None sin Este/Norte o sin CRS)
     d_norte: Optional[float] = None
+    d_altura: Optional[float] = None  # corrimiento de la altura (None si no cambia o no hay altura)
     log: Dict[str, object] = field(default_factory=dict)
 
 
@@ -335,7 +341,8 @@ def planificar(conn: sqlite3.Connection, modelo, ids_sql: Optional[str] = None,
     cols = _columnas(conn, "POSTPLOT")
     quiero = ["Station_Text", "WGS84_Latitude", "WGS84_Longitude", "WGS84_Height", "Local_Latitude",
               "Local_Longitude", "Local_Easting", "Local_Northing", "Local_System", "Julian_Date_Local",
-              "Survey_Time_GMT", "Survey_Time_Local", "Offset_North", "Offset_East", "Inline_Azimuth"]
+              "Survey_Time_GMT", "Survey_Time_Local", "Offset_North", "Offset_East", "Inline_Azimuth",
+              "Local_Height", "Offset_Height"]
     presentes = [c for c in quiero if c in cols]
     if "WGS84_Latitude" not in presentes or "WGS84_Longitude" not in presentes:
         return plan
@@ -394,15 +401,23 @@ def planificar(conn: sqlite3.Connection, modelo, ids_sql: Optional[str] = None,
             lat2, lon2 = r.lat, r.lon
         dlat, dlon = lat2 - lat, lon2 - lon
         # desplazamiento horizontal real (incluye el paso POSGAR07b -> POSGAR07)
-        m_lat = 111132.954 - 559.822 * math.cos(2 * math.radians(lat))
-        m_lon = 111412.84 * math.cos(math.radians(lat))
-        s = math.hypot(dlat * m_lat, dlon * m_lon)
+        s = velar_ar.distancia_horizontal(lat, lon, lat2, lon2)
         if s < UMBRAL_CAMBIO_M:
             omitir(SIN_CAMBIO)
             continue
         nuevos: Dict[str, object] = {"WGS84_Latitude": lat2, "WGS84_Longitude": lon2}
         anteriores: Dict[str, object] = {"WGS84_Latitude": d.get("WGS84_Latitude"),
                                          "WGS84_Longitude": d.get("WGS84_Longitude")}
+        # Altura: sólo la mueve el paso POSGAR07b -> POSGAR07. Un 0.0 exacto es
+        # "sin altura" (puntos KI de Trimble) y se deja como está.
+        dh = None
+        h0 = _num(d.get("WGS84_Height"))
+        if es_velar and r.h_p07 is not None and h0:
+            dh = r.h_p07 - h0
+            nuevos["WGS84_Height"], anteriores["WGS84_Height"] = h0 + dh, d.get("WGS84_Height")
+            local_h = _num(d.get("Local_Height"))
+            if local_h is not None:
+                nuevos["Local_Height"], anteriores["Local_Height"] = local_h + dh, d.get("Local_Height")
         la, lo = _num(d.get("Local_Latitude")), _num(d.get("Local_Longitude"))
         if la is not None and lo is not None:
             nuevos["Local_Latitude"], nuevos["Local_Longitude"] = la + dlat, lo + dlon
@@ -444,16 +459,20 @@ def planificar(conn: sqlite3.Connection, modelo, ids_sql: Optional[str] = None,
                 if inline is not None:
                     nuevos["Offset_Inline"], nuevos["Offset_Crossline"] = inline, crossline
                 anteriores["Offset_North"], anteriores["Offset_East"] = d.get("Offset_North"), d.get("Offset_East")
+                o_h = _num(d.get("Offset_Height"))
+                if dh is not None and o_h is not None:
+                    nuevos["Offset_Height"], anteriores["Offset_Height"] = o_h + dh, d.get("Offset_Height")
                 res.offsets += 1
         nuevos = {c: v for c, v in nuevos.items() if c in cols}
         station = d.get("Station_Text")
         plan.cambios.append(Cambio(
-            rowid, station, t_obs, origen, nuevos, anteriores, s, de, dn,
+            rowid, station, t_obs, origen, nuevos, anteriores, s, de, dn, dh,
             log={"Station_Text": station, "Epoch_From": t_obs, "Epoch_To": epoca_destino,
                  "Lat_Before": lat, "Lon_Before": lon, "Lat_After": lat2, "Lon_After": lon2, "Shift_m": s,
                  "Grid_System": plano[0] if plano else None, "Easting_Before": plano[1] if plano else None,
                  "Northing_Before": plano[2] if plano else None, "Easting_After": plano[3] if plano else None,
-                 "Northing_After": plano[4] if plano else None},
+                 "Northing_After": plano[4] if plano else None,
+                 "Height_Before": h0 if dh is not None else None, "Height_After": h0 + dh if dh is not None else None},
         ))
         if station not in (None, ""):
             nombres_corregidos.add(str(station).strip().upper())
@@ -497,12 +516,13 @@ def registrar(conn: sqlite3.Connection, entradas, modelo: str = MODELO_VELAR, fu
     conn.executemany(
         f"INSERT INTO [{TABLA_LOG}] (Table_Name, Row_ID, Station_Text, Model, Epoch_From, Epoch_To, "  # nosec B608
         "Lat_Before, Lon_Before, Lat_After, Lon_After, Shift_m, Applied_At, Source, "
-        "Easting_Before, Northing_Before, Easting_After, Northing_After, Grid_System) "
-        "VALUES ('POSTPLOT', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "Easting_Before, Northing_Before, Easting_After, Northing_After, Grid_System, "
+        "Height_Before, Height_After) "
+        "VALUES ('POSTPLOT', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         [(e["Row_ID"], e.get("Station_Text"), modelo, e["Epoch_From"], e["Epoch_To"], e["Lat_Before"],
           e["Lon_Before"], e["Lat_After"], e["Lon_After"], e.get("Shift_m"), momento, fuente,
           e.get("Easting_Before"), e.get("Northing_Before"), e.get("Easting_After"), e.get("Northing_After"),
-          e.get("Grid_System")) for e in entradas],
+          e.get("Grid_System"), e.get("Height_Before"), e.get("Height_After")) for e in entradas],
     )
 
 

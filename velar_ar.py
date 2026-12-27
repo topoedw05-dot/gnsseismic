@@ -15,20 +15,24 @@ con v la velocidad intersísmica, b el salto cosísmico y a la amplitud de la
 deformación postsísmica de cada sismo (T = 0.5 años). El cambio de época entre
 `ti` y `tf` es la diferencia de las trayectorias en ambas épocas.
 
-Las cinco grillas (`velar_data/`) son las del IGN. La interpolación y el resto de
-la lógica están REPRODUCIDOS a partir del manual y verificados contra el
-programa oficial `velar` (Linux x64, v2.0) en cientos de puntos y épocas
-aleatorias: diferencia mediana 0.03 cm y máxima menor de 1 cm (el propio modelo
-declara unos 5 cm de error):
+Las cinco grillas (`velar_data/`) son las del IGN. Desde la v2.98.0 el cálculo
+sigue paso a paso el programa publicado por el IGN (`velar.py`,
+https://github.com/fjfernandezc/VEL-Ar) y reproduce su calculadora en línea a
+décimas de milímetro (ver `TestVelArCalculadoraIGN`):
 
-* Interpolación: ponderación con la inversa del cuadrado de la distancia (en
-  proyección UTM) de los 4 nodos más cercanos de cada grilla.
-* Corte: en las grillas cosísmica de Maule y postsísmicas, si el 4.º nodo más
-  cercano está a más de 30 km el valor es 0 (el programa oficial hace lo mismo).
+* Interpolación: se buscan los 4 nodos más cercanos de cada grilla (distancia
+  sobre la esfera), se pasan a UTM con el meridiano central en el punto y se
+  ajusta un PLANO por mínimos cuadrados (los 4 con el mismo peso); el valor es
+  el del plano en el punto. Hasta la v2.97.2 se usaba la ponderación por la
+  inversa del cuadrado de la distancia, que daba hasta ~1 cm de diferencia.
+* Cortes: la deformación postsísmica vale 0 si el nodo más cercano está a más de
+  13.5 km (Maule) o 12 km (Illapel); el salto cosísmico de Maule sólo se aplica
+  entre 45°S-25°S y 75°W-55°W.
 * Marco: las coordenadas están en POSGAR07b (cercano a IGS14). Cuando la época
   destino es 2006.632 se entrega además POSGAR07 con una transformación de 7
   parámetros; si la época inicial es 2006.632 la entrada se toma como POSGAR07.
-* La altura no cambia con el modelo (el movimiento es horizontal).
+* Altura: el modelo es horizontal, pero el paso POSGAR07b -> POSGAR07 la mueve
+  ~1 cm (`h_p07`), igual que en la calculadora.
 """
 
 import heapq
@@ -42,12 +46,16 @@ _E2 = _F * (2.0 - _F)
 _EP2 = _E2 / (1.0 - _E2)
 
 EPOCA_POSGAR07 = 2006.632
-T_MAULE = 2010.159
-T_ILLAPEL = 2015.710
+T_MAULE = 2010.1589
+T_ILLAPEL = 2015.7096
 T_RELAJACION = 0.5          # años (constante T de la deformación postsísmica)
-CORTE_M = 30000.0           # corte (m) del 4.º nodo para las grillas con corte
-MERIDIANO_CENTRAL = -63.0   # el de las grillas (UTM faja 20); no cambia el resultado
-COBERTURA_MAX_M = 80000.0   # nodo de la grilla lineal más cercano a más de esto = fuera de Argentina
+RADIO_KM = 6371.0           # esfera con la que el IGN busca los nodos cercanos
+CORTE_KM = {"log_maule": 13.5, "log_illapel": 12.0}  # nodo más cercano a más de esto = sin aporte
+EXTRAPOLACION_MAX = {"lin": 0.0025}  # m/año; en las demás grillas, EXTRAPOLACION_MAX_M
+EXTRAPOLACION_MAX_M = 0.05
+VALOR_DESPRECIABLE_M = 0.005
+CAJA_COS_MAULE = (-45.0, -25.0, -75.0, -55.0)        # lat mín/máx, lon mín/máx del salto de Maule
+COBERTURA_MAX_KM = 80.0     # nodo de la grilla lineal más cercano a más de esto = fuera de Argentina
 
 ARCHIVOS = {
     "lin": "vel-ar-lin.txt",
@@ -56,14 +64,13 @@ ARCHIVOS = {
     "log_maule": "vel-ar-log-maule.txt",
     "log_illapel": "vel-ar-log-illapel.txt",
 }
-_CON_CORTE = {"cos_maule", "log_maule", "log_illapel"}
 
 # Transformación POSGAR07b -> POSGAR07 (7 parámetros, rotaciones pequeñas),
-# ajustada a las salidas del programa oficial (residuo < 1e-7 m):
+# los del programa del IGN (mm, 1e-9 y 1e-9 rad):
 # dX = T + s·X + R × X     (X en metros, geocéntrico)
-_HELMERT_T = (-0.00103003, -0.00099998, -0.00062002)
-_HELMERT_S = 1.8101031e-09
-_HELMERT_R = (7.19998e-10, -4.40003e-10, 5.0e-11)
+_HELMERT_T = (-0.00103, -0.00100, -0.00062)
+_HELMERT_S = 1.8101e-9
+_HELMERT_R = (7.2e-10, -4.4e-10, 5.0e-11)
 
 
 # --------------------------------------------------------------------------
@@ -92,7 +99,7 @@ def geocentrica_a_geodetica(x: float, y: float, z: float) -> Tuple[float, float,
     return math.degrees(lat), math.degrees(lon), h
 
 
-def _utm(lat: float, lon: float, lon0: float = MERIDIANO_CENTRAL, k0: float = 0.9996) -> Tuple[float, float]:
+def _utm(lat: float, lon: float, lon0: float, k0: float = 0.9996) -> Tuple[float, float]:
     """(este, norte) UTM en metros (sin falsos orígenes) con meridiano central `lon0`."""
     phi = math.radians(lat)
     dl = math.radians(lon - lon0)
@@ -132,65 +139,95 @@ def _helmert(x: float, y: float, z: float, signo: float) -> Tuple[float, float, 
 # --------------------------------------------------------------------------
 # Grillas
 # --------------------------------------------------------------------------
+def _distancia_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    """Distancia sobre la esfera (haversine), como la calcula el IGN."""
+    p1, p2 = math.radians(lat1), math.radians(lat2)
+    a = (math.sin((p2 - p1) / 2) ** 2
+         + math.cos(p1) * math.cos(p2) * math.sin(math.radians(lon2 - lon1) / 2) ** 2)
+    return 2.0 * RADIO_KM * math.asin(min(1.0, math.sqrt(a)))
+
+
+class SinPlanoError(ValueError):
+    """Los 4 nodos más cercanos no permiten un valor creíble en el punto."""
+
+
 class _Grilla:
-    """Nodos (x, y UTM; componente norte; componente este) con un índice por
-    celdas de 100 km para buscar los 4 más cercanos sin recorrer todo."""
+    """Nodos (lat, lon, componente norte, componente este) con un índice por
+    celdas de 1 grado para buscar los 4 más cercanos sin recorrer todo."""
 
-    CELDA = 100000.0
-
-    def __init__(self, nodos: List[Tuple[float, float, float, float]], lats: List[float], lons: List[float]):
+    def __init__(self, nodos: List[Tuple[float, float, float, float]], extrapolacion_max: float = EXTRAPOLACION_MAX_M):
         self.nodos = nodos
-        self.lats = lats
-        self.lons = lons
+        self.extrapolacion_max = extrapolacion_max
+        self.lats = [n[0] for n in nodos]
+        self.lons = [n[1] for n in nodos]
         self.indice: Dict[Tuple[int, int], List[int]] = {}
-        for i, (x, y, _, _) in enumerate(nodos):
-            self.indice.setdefault((int(x // self.CELDA), int(y // self.CELDA)), []).append(i)
+        for i, (lat, lon, _, _) in enumerate(nodos):
+            self.indice.setdefault((math.floor(lat), math.floor(lon)), []).append(i)
 
-    def cuatro_cercanos(self, x: float, y: float) -> List[Tuple[float, int]]:
-        cx, cy = int(x // self.CELDA), int(y // self.CELDA)
-        radio = 1
-        while True:
-            cand = []
-            for ix in range(cx - radio, cx + radio + 1):
-                for iy in range(cy - radio, cy + radio + 1):
-                    cand.extend(self.indice.get((ix, iy), ()))
-            if len(cand) >= 4 or radio > 60:
+    def cuatro_cercanos(self, lat: float, lon: float, max_km: Optional[float] = None) -> List[Tuple[float, int]]:
+        """[(distancia en km, índice)] de los 4 nodos más cercanos, en orden. Con
+        `max_km`, lista vacía si ni el más cercano está a esa distancia."""
+        cy, cx = math.floor(lat), math.floor(lon)
+        coslat = math.cos(math.radians(lat))
+        cerca: List[Tuple[float, int]] = []
+        for radio in range(1, 61):
+            cand = [i for iy in range(cy - radio, cy + radio + 1) for ix in range(cx - radio, cx + radio + 1)
+                    for i in self.indice.get((iy, ix), ())]
+            if len(cand) > 12:  # preselección barata en grados; la distancia real decide después
+                cand = heapq.nsmallest(12, cand, key=lambda i: (self.nodos[i][0] - lat) ** 2
+                                       + (coslat * (self.nodos[i][1] - lon)) ** 2)
+            cerca = heapq.nsmallest(4, ((_distancia_km(lat, lon, *self.nodos[i][:2]), i) for i in cand))
+            # Todo nodo fuera de las celdas revisadas está al menos a `radio` grados
+            # en latitud o en longitud: con esto no se pierde ninguno más cercano.
+            seguro = radio * 111.0 * math.cos(math.radians(min(89.0, abs(lat) + radio + 1)))
+            if max_km is not None and seguro >= max_km and (not cerca or cerca[0][0] > max_km):
+                return []
+            if len(cerca) == 4 and cerca[-1][0] <= seguro:
                 break
-            radio += 1
-        # Con `radio` celdas alrededor, la 4.ª distancia puede ser mayor que el
-        # alcance seguro (radio * CELDA): se amplía un anillo más para no perder
-        # un nodo más cercano que esté justo fuera.
-        if len(cand) >= 4:
-            radio += 1
-            cand = []
-            for ix in range(cx - radio, cx + radio + 1):
-                for iy in range(cy - radio, cy + radio + 1):
-                    cand.extend(self.indice.get((ix, iy), ()))
-        dist = ((math.hypot(self.nodos[i][0] - x, self.nodos[i][1] - y), i) for i in cand)
-        return heapq.nsmallest(4, dist)
+        return cerca
 
-    def interpolar(self, x: float, y: float, con_corte: bool) -> Optional[Tuple[float, float]]:
-        """(componente norte, componente este) o None si no hay 4 nodos (o están
-        a más de 30 km, en las grillas con corte)."""
-        c = self.cuatro_cercanos(x, y)
+    def interpolar(self, lat: float, lon: float, corte_km: Optional[float] = None) -> Optional[Tuple[float, float]]:
+        """(componente norte, componente este) del plano ajustado a los 4 nodos
+        más cercanos, evaluado en el punto. None si el más cercano está a más de
+        `corte_km`.
+
+        `SinPlanoError` si el plano no sirve: nodos alineados, o un punto tan
+        afuera de sus nodos que el valor se dispara (en la costa y el mar de
+        Chile el programa del IGN llega a dar metros; en Argentina no pasa)."""
+        c = self.cuatro_cercanos(lat, lon, corte_km)
         if len(c) < 4:
             return None
-        if con_corte and c[-1][0] > CORTE_M:
-            return None
-        if c[0][0] < 1e-6:
-            n = self.nodos[c[0][1]]
-            return n[2], n[3]
-        pesos = [1.0 / (d * d) for d, _ in c]
-        tot = sum(pesos)
-        vn = sum(p * self.nodos[i][2] for p, (_, i) in zip(pesos, c)) / tot
-        ve = sum(p * self.nodos[i][3] for p, (_, i) in zip(pesos, c)) / tot
+        x0, y0 = _utm(lat, lon, lon)
+        # Coordenadas (km) relativas al punto: el valor buscado es el término
+        # independiente del plano, una combinación lineal de los 4 nodos.
+        xy = []
+        for _, i in c:
+            x, y = _utm(self.nodos[i][0], self.nodos[i][1], lon)
+            xy.append(((x - x0) / 1000.0, (y - y0) / 1000.0))
+        mx, my = sum(p[0] for p in xy) / 4.0, sum(p[1] for p in xy) / 4.0
+        sxx = sum((p[0] - mx) ** 2 for p in xy)
+        syy = sum((p[1] - my) ** 2 for p in xy)
+        sxy = sum((p[0] - mx) * (p[1] - my) for p in xy)
+        det = sxx * syy - sxy * sxy
+        if det <= 1e-6 * (sxx + syy) ** 2:
+            if all(abs(v) < VALOR_DESPRECIABLE_M for _, i in c for v in self.nodos[i][2:]):
+                return 0.0, 0.0
+            raise SinPlanoError("nodos alineados")
+        vn = ve = 0.0
+        for (x, y), (_, i) in zip(xy, c):
+            dx, dy = x - mx, y - my
+            peso = 0.25 - (mx * (syy * dx - sxy * dy) + my * (sxx * dy - sxy * dx)) / det
+            vn += peso * self.nodos[i][2]
+            ve += peso * self.nodos[i][3]
+        for valor, k in ((vn, 2), (ve, 3)):
+            nodos = [self.nodos[i][k] for _, i in c]
+            if not min(nodos) - self.extrapolacion_max <= valor <= max(nodos) + self.extrapolacion_max:
+                raise SinPlanoError("extrapolación")
         return vn, ve
 
 
-def _leer_grilla(ruta: str) -> _Grilla:
+def _leer_grilla(ruta: str, extrapolacion_max: float = EXTRAPOLACION_MAX_M) -> _Grilla:
     nodos = []
-    lats: List[float] = []
-    lons: List[float] = []
     with open(ruta, "r", encoding="latin-1") as fh:
         for linea in fh:
             partes = linea.split()
@@ -200,13 +237,10 @@ def _leer_grilla(ruta: str) -> _Grilla:
                 lat, lon, vn, ve = (float(p) for p in partes[:4])
             except ValueError:
                 continue
-            x, y = _utm(lat, lon)
-            nodos.append((x, y, vn, ve))
-            lats.append(lat)
-            lons.append(lon)
+            nodos.append((lat, lon, vn, ve))
     if not nodos:
         raise ValueError("velar_sin_datos")
-    return _Grilla(nodos, lats, lons)
+    return _Grilla(nodos, extrapolacion_max)
 
 
 class ModeloVelAr:
@@ -220,7 +254,8 @@ class ModeloVelAr:
 
     @classmethod
     def desde_carpeta(cls, carpeta: str) -> "ModeloVelAr":
-        return cls({clave: _leer_grilla(os.path.join(carpeta, archivo)) for clave, archivo in ARCHIVOS.items()})
+        return cls({clave: _leer_grilla(os.path.join(carpeta, archivo), EXTRAPOLACION_MAX.get(clave, EXTRAPOLACION_MAX_M))
+                    for clave, archivo in ARCHIVOS.items()})
 
     def cobertura(self) -> Tuple[float, float, float, float]:
         """(lat_min, lat_max, lon_min, lon_max) de los nodos de la grilla lineal."""
@@ -238,7 +273,7 @@ class ResultadoVelAr:
         self.lat = lat                      # POSGAR07b en `tf` (o POSGAR07 si `tf` = 2006.632, ver `p07`)
         self.lon = lon
         self.h = h
-        self.desplazamiento_m = desplazamiento_m
+        self.desplazamiento_m = desplazamiento_m  # del modelo, sin el paso POSGAR07b -> POSGAR07
         self.componentes = componentes      # {"intersismica": (n, e), "maule": (n, e), "illapel": (n, e)} en metros
         self.lat_p07 = lat_p07
         self.lon_p07 = lon_p07
@@ -256,9 +291,14 @@ def _log(t: float, tj: float) -> float:
 def esta_en_cobertura(modelo: ModeloVelAr, lat: float, lon: float) -> bool:
     """True si el punto cae dentro de la zona que cubre la grilla de velocidades
     lineales (Argentina y alrededores)."""
-    x, y = _utm(lat, lon)
-    c = modelo.grillas["lin"].cuatro_cercanos(x, y)
-    return bool(c) and c[0][0] <= COBERTURA_MAX_M
+    return bool(modelo.grillas["lin"].cuatro_cercanos(lat, lon, COBERTURA_MAX_KM))
+
+
+def distancia_horizontal(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    """Distancia horizontal (m) entre dos coordenadas muy próximas, sobre el elipsoide."""
+    m_lat = 111132.954 - 559.822 * math.cos(2 * math.radians(lat1))
+    m_lon = 111412.84 * math.cos(math.radians(lat1)) - 93.5 * math.cos(3 * math.radians(lat1))
+    return math.hypot((lat2 - lat1) * m_lat, (lon2 - lon1) * m_lon)
 
 
 def desplazamiento_neu(modelo: ModeloVelAr, lat: float, lon: float, ti: float, tf: float) -> Optional[Dict[str, Tuple[float, float]]]:
@@ -266,13 +306,22 @@ def desplazamiento_neu(modelo: ModeloVelAr, lat: float, lon: float, ti: float, t
     componente. None si el punto está fuera de la cobertura."""
     if not esta_en_cobertura(modelo, lat, lon):
         return None
-    x, y = _utm(lat, lon)
+    try:
+        return _componentes(modelo, lat, lon, ti, tf)
+    except SinPlanoError:
+        return None
+
+
+def _componentes(modelo: ModeloVelAr, lat: float, lon: float, ti: float, tf: float) -> Dict[str, Tuple[float, float]]:
     g = modelo.grillas
-    v = g["lin"].interpolar(x, y, False) or (0.0, 0.0)
+    v = g["lin"].interpolar(lat, lon) or (0.0, 0.0)
     comp = {"intersismica": (v[0] * (tf - ti), v[1] * (tf - ti))}
+    la0, la1, lo0, lo1 = CAJA_COS_MAULE
     for nombre, tj in (("maule", T_MAULE), ("illapel", T_ILLAPEL)):
-        cs = g["cos_" + nombre].interpolar(x, y, "cos_" + nombre in _CON_CORTE) or (0.0, 0.0)
-        lg = g["log_" + nombre].interpolar(x, y, True) or (0.0, 0.0)
+        cs = (0.0, 0.0)
+        if nombre != "maule" or (la0 < lat < la1 and lo0 < lon < lo1):
+            cs = g["cos_" + nombre].interpolar(lat, lon) or cs
+        lg = g["log_" + nombre].interpolar(lat, lon, CORTE_KM["log_" + nombre]) or (0.0, 0.0)
         ds = _salto(tf, tj) - _salto(ti, tj)
         dl = _log(tf, tj) - _log(ti, tj)
         comp[nombre] = (cs[0] * ds + lg[0] * dl, cs[1] * ds + lg[1] * dl)

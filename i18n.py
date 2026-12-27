@@ -1037,16 +1037,16 @@ TR = {
         ),
     },
     "epoca_aviso_velar": {
-        "es": "VEL-Ar v2.0 (IGN Argentina) incluye los terremotos de Maule 2010 e Illapel 2015. Sólo cubre Argentina; error típico ~5 cm. Con época destino 2006.632 se obtiene POSGAR07.",
-        "en": "VEL-Ar v2.0 (IGN Argentina) includes the 2010 Maule and 2015 Illapel earthquakes. It only covers Argentina; typical error ~5 cm. With target epoch 2006.632 the result is POSGAR07.",
+        "es": "VEL-Ar v2.0 (IGN Argentina) incluye los terremotos de Maule 2010 e Illapel 2015. Sólo cubre Argentina; error típico ~5 cm. Con época destino 2006.632 se obtiene POSGAR07. FUENTE: Instituto Geográfico Nacional de la República Argentina.",
+        "en": "VEL-Ar v2.0 (IGN Argentina) includes the 2010 Maule and 2015 Illapel earthquakes. It only covers Argentina; typical error ~5 cm. With target epoch 2006.632 the result is POSGAR07. SOURCE: Instituto Geográfico Nacional de la República Argentina.",
     },
     "err_velar_carga": {
         "es": "No se pudo cargar el modelo VEL-Ar incluido en el plugin ({error}). La corrección de época se desactivó.",
         "en": "Could not load the VEL-Ar model bundled with the plugin ({error}). Epoch correction was turned off.",
     },
     "log_epoca_velar_p07": {
-        "es": "VEL-Ar: coordenadas finales en POSGAR07 (época 2006.632); la altura no se modifica.",
-        "en": "VEL-Ar: final coordinates in POSGAR07 (epoch 2006.632); height is not modified.",
+        "es": "VEL-Ar: coordenadas finales en POSGAR07 (época 2006.632); la altura se ajusta ~1 cm por el paso POSGAR07b -> POSGAR07, igual que en la calculadora del IGN.",
+        "en": "VEL-Ar: final coordinates in POSGAR07 (epoch 2006.632); height is adjusted by ~1 cm by the POSGAR07b -> POSGAR07 step, as in IGN's calculator.",
     },
     "log_epoca_velar_b": {
         "es": "VEL-Ar: coordenadas finales en el marco POSGAR07b (IGS14/ITRF2014) a la época indicada; la altura no se modifica.",
@@ -1546,12 +1546,12 @@ TR = {
         "es": (
             "Cada punto se lleva de su época de observación a la época destino con el modelo elegido (en Argentina VEL-Ar v2.0 del IGN; en el resto de "
             "Sudamérica, VEMOS). La época de observación sale de Julian_Date_Local o Survey_Time (GMT/local). Este/Norte se corre lo mismo que se movió "
-            "el punto, en el CRS del registro (Local_System) o en el de trabajo ({crs}). La altura no cambia. Todavía no se escribió nada."
+            "el punto, en el CRS del registro (Local_System) o en el de trabajo ({crs}). La altura sólo cambia al ir a POSGAR 2007 con VEL-Ar: ~1 cm, igual que en la calculadora del IGN. Todavía no se escribió nada."
         ),
         "en": (
             "Each point is moved from its observation epoch to the target epoch with the chosen model (in Argentina IGN's VEL-Ar v2.0; elsewhere in "
             "South America, VEMOS). The observation epoch comes from Julian_Date_Local or Survey_Time (GMT/local). Easting/Northing is shifted by the "
-            "same amount the point moved, in the record's CRS (Local_System) or the working CRS ({crs}). Height does not change. Nothing has been "
+            "same amount the point moved, in the record's CRS (Local_System) or the working CRS ({crs}). Height only changes when going to POSGAR 2007 with VEL-Ar: ~1 cm, as in IGN's calculator. Nothing has been "
             "written yet."
         ),
     },
@@ -1596,8 +1596,8 @@ TR = {
     },
     "chk_rtx_sin_fecha": {"es": "Puntos sin fecha: usar esta época de observación", "en": "Points without a date: use this observation epoch"},
     "chk_rtx_offsets": {
-        "es": "Correr también los Offset respecto al preplot (North/East/Range/Bearing/Inline/Crossline)",
-        "en": "Also shift the Offsets to the preplot (North/East/Range/Bearing/Inline/Crossline)",
+        "es": "Correr también los Offset respecto al preplot (North/East/Range/Bearing/Height/Inline/Crossline)",
+        "en": "Also shift the Offsets to the preplot (North/East/Range/Bearing/Height/Inline/Crossline)",
     },
     "col_rtx_revisados": {"es": "Revisados", "en": "Checked"},
     "col_rtx_corregir": {"es": "Se corrigen", "en": "Corrected"},
@@ -1640,6 +1640,11 @@ TR = {
     "col_rtx_de": {"es": "ΔEste (m)", "en": "ΔEasting (m)"},
     "col_rtx_dn": {"es": "ΔNorte (m)", "en": "ΔNorthing (m)"},
     "col_rtx_desplaz": {"es": "Desplazamiento (m)", "en": "Shift (m)"},
+    "col_rtx_dh": {"es": "ΔAltura (m)", "en": "ΔHeight (m)"},
+    "lbl_rtx_fuente_ign": {
+        "es": "Modelo VEL-Ar v2.0. FUENTE: Instituto Geográfico Nacional de la República Argentina. El IGN no patrocina ni respalda este plugin.",
+        "en": "VEL-Ar v2.0 model. SOURCE: Instituto Geográfico Nacional de la República Argentina. IGN does not sponsor or endorse this plugin.",
+    },
     "rtx_origen_fecha": {"es": "fecha del punto", "en": "point date"},
     "rtx_origen_registro": {"es": "corrección anterior", "en": "previous correction"},
     "rtx_origen_manual": {"es": "indicada", "en": "entered"},

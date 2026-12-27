@@ -2,6 +2,19 @@
 
 Historial completo y detallado, de la versión más nueva a la más antigua. El `changelog` de `metadata.txt` (el que muestra QGIS y plugins.qgis.org) es un resumen de una línea por versión.
 
+## v2.98.0
+
+A pedido del usuario: que el plugin "replique lo mismo que la calculadora del IGN".
+
+- **VEL-Ar igual al IGN** (`velar_ar.py`). Hasta la v2.97.2 la interpolación era una deducción a partir de salidas del programa oficial (promedio de los 4 nodos más cercanos con peso 1/d²). El programa publicado por el IGN (`velar.py`, https://github.com/fjfernandezc/VEL-Ar) ajusta un **plano por mínimos cuadrados** a esos 4 nodos. Se adopta ese método, junto con su búsqueda de nodos por distancia esférica, sus cortes (postsísmica: nodo más cercano a 13.5 km en Maule y 12 km en Illapel; salto de Maule sólo entre 45°S-25°S y 75°W-55°W), sus épocas de sismo (2010.1589 y 2015.7096) y sus 7 parámetros POSGAR07b → POSGAR07.
+- **Comprobado**: 9 salidas de referencia del programa oficial y el ejemplo del manual, a menos de 0.0001 mm; 36 salidas de la calculadora en línea (12 puntos × 3 fechas), 0.06 mm típico y 0.14 mm máximo en horizontal, 0.09 mm en altura (la página redondea a 0.1 mm). Antes: 1.1 mm típico, 9.0 mm máximo (Malargüe).
+- **Altura**: al ir a POSGAR 2007 (2006.632) con VEL-Ar, la altura elipsoidal también lleva el paso POSGAR07b → POSGAR07 (~12 mm), como la calculadora. En Base de Datos corre `WGS84_Height`, `Local_Height` y, con los Offset, `Offset_Height`; en Importar, la altura WGS84 y la ortométrica. Una altura 0.0 (puntos KI, sin altura) no se toca. `EpochCorrections` guarda `Height_Before`/`Height_After` y el diálogo muestra ΔAltura.
+- **Protección**: donde los nodos no rodean al punto el plano se dispara (en la costa y el mar de Chile el método del IGN llega a dar metros). Si se aparta más de 5 cm de sus nodos (2.5 mm/año en la velocidad), el punto se informa como fuera del modelo. En el muestreo hecho no afectó a la Argentina continental.
+- **Importar datos de campo**: guarda `Local_Easting`, `Local_Northing` y `Local_System` en POSTPLOT (quedaban vacíos). "Desplazamiento por época" es el corrimiento total, el mismo que muestra Base de Datos (daba hasta 4 mm menos).
+- **Crédito al IGN** en el diálogo de cambio de época y en el acordeón de Importar.
+- Los puntos corregidos con versiones anteriores no se recalculan.
+- 338 pruebas. Probado en QGIS 3.34 offscreen (Importar y Base de Datos).
+
 ## v2.97.2
 
 - Grillas VEL-Ar: se agrega en `velar_data/LEEME.txt` y en el README la cita que pide el IGN y un resumen de sus Términos y Condiciones (https://www.ign.gob.ar/descargas/tyc1.html), que permiten redistribuirlas. Reemplaza el aviso de licencia sin confirmar. Sin cambios en el código.
