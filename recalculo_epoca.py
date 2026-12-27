@@ -550,7 +550,7 @@ def completar_planas(conn: sqlite3.Connection, crs_trabajo=None, proyectores=Non
             x0, y0 = f(lo0, la0)
             x1, y1 = f(lo1, la1)
         except Exception:
-            continue
+            x0 = y0 = x1 = y1 = math.nan  # no se pudo proyectar: se saltea abajo
         if not all(math.isfinite(v) for v in (x0, y0, x1, y1)):
             continue
         ea, na = _num(post[0]) if post else None, _num(post[1]) if post else None

@@ -63,7 +63,7 @@ import sqlite3
 import traceback
 from datetime import datetime
 
-from qgis.PyQt.QtCore import Qt, QMetaType, QSettings, QTimer
+from qgis.PyQt.QtCore import Qt, QMetaType, QSettings, QTimer, QVariant
 from qgis.PyQt.QtGui import QColor, QBrush
 from qgis.PyQt.QtWidgets import (
     QApplication, QDialog, QVBoxLayout, QHBoxLayout, QFormLayout, QGridLayout, QWidget,
@@ -193,9 +193,20 @@ def _valor_enum(clase, nombre, subespacio=None):
 
 # Compatibilidad Qt5 (QGIS 3, PyQt5) / Qt6 (QGIS 4, PyQt6): ver
 # `_valor_enum()` arriba.
-FIELD_STRING = _valor_enum(QMetaType, "QString", "Type")
-FIELD_DOUBLE = _valor_enum(QMetaType, "Double", "Type")
-FIELD_INT = _valor_enum(QMetaType, "Int", "Type")
+def _tipos_de_campo():
+    """(texto, decimal, entero) para `QgsField`. Desde QGIS 3.38 se pasan como
+    `QMetaType.Type`; antes `QgsField` sólo acepta `QVariant.Type` y con
+    QMetaType lanza TypeError (v2.97.1: por eso fallaban todas las capas del
+    plugin en QGIS 3.36 o anterior). Se prueba en vez de mirar la versión."""
+    try:
+        tipos = tuple(_valor_enum(QMetaType, n, "Type") for n in ("QString", "Double", "Int"))
+        QgsField("x", tipos[0])
+        return tipos
+    except (TypeError, AttributeError):
+        return tuple(_valor_enum(QVariant, n, "Type") for n in ("String", "Double", "Int"))
+
+
+FIELD_STRING, FIELD_DOUBLE, FIELD_INT = _tipos_de_campo()
 
 WA_DELETE_ON_CLOSE = _valor_enum(Qt, "WA_DeleteOnClose", "WidgetAttribute")
 
@@ -443,12 +454,10 @@ def _crs_geografico_de(crs: QgsCoordinateReferenceSystem, respaldo: QgsCoordinat
             return geo
     except AttributeError:
         pass
-    try:
+    with contextlib.suppress(Exception):
         geo = QgsCoordinateReferenceSystem(crs.geographicCrsAuthId())
         if geo.isValid():
             return geo
-    except Exception:
-        pass
     return respaldo
 
 
@@ -3704,12 +3713,10 @@ class GNSSeismicController(QWidget):
     def _ruta_archivo_conexion(self):
         """Ruta del archivo de la conexión abierta (en modo compartido, la copia
         local del editor), o `self.db_path` como respaldo."""
-        try:
+        with contextlib.suppress(Exception):
             for _seq, nombre, archivo in self.conn.execute("PRAGMA database_list").fetchall():
                 if nombre == "main" and archivo:
                     return archivo
-        except Exception:
-            pass
         return self.db_path
 
     @staticmethod

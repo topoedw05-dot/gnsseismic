@@ -2,6 +2,15 @@
 
 Historial completo y detallado, de la versión más nueva a la más antigua. El `changelog` de `metadata.txt` (el que muestra QGIS y plugins.qgis.org) es un resumen de una línea por versión.
 
+## v2.97.1
+
+Revisión previa a publicar en plugins.qgis.org.
+
+- **Corrige las capas en QGIS 3.36 y anteriores**: `QgsField` recién acepta `QMetaType.Type` desde QGIS 3.38; antes lanzaba `TypeError` y fallaban todas las capas del plugin (preplot generado y externo, vista previa, desplazamiento, filtro y puntos subidos de Importar, consultas y comparación de Base de Datos) y las exportaciones a Shapefile/GeoPackage. `_tipos_de_campo()` prueba `QMetaType` y, si no se acepta, usa `QVariant`. En QGIS 4 no cambia nada.
+- **Versión mínima: QGIS 3.22** (antes 3.16). La exportación usa `QgsVectorFileWriter.writeAsVectorFormatV3`, que existe desde la 3.20.
+- Bandit sin hallazgos: se reescriben tres `except: pass/continue`.
+- Probado en QGIS 3.34 offscreen creando de verdad las capas y releyendo los archivos exportados (12 casos). Las pruebas de versiones anteriores en 3.34 habían reemplazado el paso que dibuja la capa de la consulta. No se probó en 3.22.
+
 ## v2.97.0
 
 A pedido del usuario: "quiero que el módulo identifique si ya se hizo un recálculo de época; no pueda volver a recalcularlo".
