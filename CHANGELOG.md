@@ -2,6 +2,10 @@
 
 Historial completo y detallado, de la versión más nueva a la más antigua. El `changelog` de `metadata.txt` (el que muestra QGIS y plugins.qgis.org) es un resumen de una línea por versión.
 
+## v2.97.2
+
+- Grillas VEL-Ar: se agrega en `velar_data/LEEME.txt` y en el README la cita que pide el IGN y un resumen de sus Términos y Condiciones (https://www.ign.gob.ar/descargas/tyc1.html), que permiten redistribuirlas. Reemplaza el aviso de licencia sin confirmar. Sin cambios en el código.
+
 ## v2.97.1
 
 Revisión previa a publicar en plugins.qgis.org.

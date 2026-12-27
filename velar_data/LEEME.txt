@@ -21,7 +21,15 @@ validada contra el programa oficial (diferencias < 1,5 cm en el territorio
 continental argentino). Para trabajos que exijan el resultado oficial, confirme
 con la calculadora del IGN.
 
-IMPORTANTE (licencia): el paquete original no declara una licencia de
-redistribución visible. Si usted o su organización publican este plugin, confirme
-con el IGN las condiciones de redistribución de las grillas o retírelas
-(carpeta velar_data) y pida a los usuarios que las descarguen del IGN.
+FUENTE: Instituto Geográfico Nacional de la República Argentina
+
+Condiciones de uso: los datos del IGN se rigen por sus Términos y Condiciones
+(https://www.ign.gob.ar/descargas/tyc1.html, consultados el 27-dic-2026), y no
+por la licencia del código del plugin. Permiten copiarlos, difundirlos y
+adaptarlos citando la fuente y sin desnaturalizar la información. Quien los
+vuelva a compartir debe hacerlo de manera libre y gratuita; el uso comercial
+se admite en obras derivadas que los usen como insumo de un producto nuevo.
+
+Datos originales: versión 2.0 del modelo, incorporada a GNSSeismic en octubre
+de 2026 (v2.76.0). El IGN no participa en este plugin, no lo patrocina ni lo
+respalda, y no responde por las consecuencias del uso de esta información.

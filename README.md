@@ -387,3 +387,12 @@ opcional: un proyecto no compartido funciona exactamente como siempre.
   sincronizar y en campo puede no haber internet, así que dos personas
   pueden verse libres durante unos instantes; el plugin lo detecta en el
   siguiente latido (cada minuto).
+
+## Datos de terceros
+
+- **Grillas VEL-Ar v2.0** (`velar_data/`): FUENTE: Instituto Geográfico Nacional
+  de la República Argentina. Se rigen por los
+  [Términos y Condiciones del IGN](https://www.ign.gob.ar/descargas/tyc1.html),
+  no por la licencia del código. El IGN no patrocina ni respalda este plugin.
+- **Modelos VEMOS** (`vemos_data/`): SIRGAS / DGFI-TUM; citas en
+  `vemos_data/LEEME.txt`.
